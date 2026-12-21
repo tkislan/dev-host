@@ -8,7 +8,7 @@ subagent ran alone and two in parallel, each with a shell command.
   `pi --mode json -p --no-session` and reads the messages it prints.
 - **A finished subagent's transcript is stored in the parent session.** The tool result entry of the
   `subagent` call holds every user, assistant, and tool result message of each subagent, under
-  `details.results[].messages`. Syncing the parent syncs them, and no other session file exists.
+  `details.results[].messages`. Reading the parent's session shows them, and no other session file exists.
 - **A running subagent shows up as tool output.** The parent gets a `tool_execution_update` for the
   `subagent` call when a subagent starts, finishes a message, or ends. Each update holds all messages so far of
   all subagents in that call, so it repeats everything the one before it held. Text isn't streamed piece by piece.
