@@ -1,0 +1,29 @@
+# Knowledge base
+
+Index of what is known and decided about the host. `AGENTS.md` says when and how to add to it. What the app and
+the host must agree on is in
+[pi-mission-control's index](https://github.com/tkislan/pi-mission-control/blob/main/docs/README.md), above all
+[0032](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0032-run-sessions-in-a-host-program.md),
+which made the host.
+
+## Decisions
+
+- [0001: Keep project knowledge in `docs/`](adr/0001-project-knowledge-in-docs.md)
+- [0002: Run the TypeScript source without a build](adr/0002-run-typescript-source-without-a-build.md)
+- [0003: Lint and format with oxlint and oxfmt](adr/0003-lint-and-format-with-oxlint-and-oxfmt.md)
+- [0004: Speak JSON-RPC through vscode-jsonrpc](adr/0004-speak-json-rpc-with-vscode-jsonrpc.md)
+- [0005: Run sessions through Pi's SDK in a TypeScript host](adr/0005-run-sessions-through-the-pi-sdk.md)
+
+## Knowledge
+
+- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
+- [How Pi's subagents reach the app](kb/pi-subagents.md)
+- [Running Pi without a real model](kb/pi-with-a-fake-model.md)
+- [Pi behavior](kb/pi-behavior.md): subagents, stopping a run, and entries, as found through the extension API
+
+## Open questions
+
+- Which folders may the app start sessions in, and later browse?
+- Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
+  minutes after each run, or warm only during runs (`streaming`)?
+- How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
