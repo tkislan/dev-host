@@ -7,10 +7,12 @@
     "typecheck": "tsc",
     "lint": "oxlint",
     "format": "oxfmt",
-    "format:check": "oxfmt --check"
+    "format:check": "oxfmt --check",
+    "protocol": "json2ts --no-additionalProperties --input protocol/host-notification.schema.json --output src/protocol.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
+    "json-schema-to-typescript": "16.0.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
