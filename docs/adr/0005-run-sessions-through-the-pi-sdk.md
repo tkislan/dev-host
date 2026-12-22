@@ -1,6 +1,7 @@
 # 0005: Run sessions through Pi's SDK in a TypeScript host
 
-- Status: Accepted
+- Status: Accepted, answering `@juicesharp/rpiv-ask-user-question` through its events superseded by
+  [0006](0006-answer-questions-only-through-dialogs.md)
 - Date: 2026-12-21
 
 ## Context

@@ -12,11 +12,14 @@ which made the host.
 - [0002: Run the TypeScript source without a build](adr/0002-run-typescript-source-without-a-build.md)
 - [0003: Lint and format with oxlint and oxfmt](adr/0003-lint-and-format-with-oxlint-and-oxfmt.md)
 - [0004: Speak JSON-RPC through vscode-jsonrpc](adr/0004-speak-json-rpc-with-vscode-jsonrpc.md)
-- [0005: Run sessions through Pi's SDK in a TypeScript host](adr/0005-run-sessions-through-the-pi-sdk.md)
+- [0005: Run sessions through Pi's SDK in a TypeScript host](adr/0005-run-sessions-through-the-pi-sdk.md), partly superseded by 0006
+- [0006: Answer Pi's questions only through its dialogs](adr/0006-answer-questions-only-through-dialogs.md)
 
 ## Knowledge
 
 - [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
+- [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
+- [Running terminals in the host](kb/terminals.md)
 - [How Pi's subagents reach the app](kb/pi-subagents.md)
 - [Running Pi without a real model](kb/pi-with-a-fake-model.md)
 - [Pi behavior](kb/pi-behavior.md): subagents, stopping a run, and entries, as found through the extension API
@@ -27,3 +30,5 @@ which made the host.
 - Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
   minutes after each run, or warm only during runs (`streaming`)?
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
+- Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
+  multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).
