@@ -41,6 +41,9 @@ function parseUrl(value: string): URL {
       "MISSION_CONTROL_URL must start with wss://, or with ws:// for localhost, 127.0.0.1 or [::1]",
     );
   }
+  if (url.href !== `${url.origin}/`) {
+    throw new Error("MISSION_CONTROL_URL must have no user name, path, query or fragment");
+  }
   return url;
 }
 

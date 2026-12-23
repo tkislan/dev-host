@@ -23,7 +23,7 @@ npm start
 
 | Variable | Meaning |
 |---|---|
-| `MISSION_CONTROL_URL` | Required. The app's address: `wss://…`, or `ws://…` only for `localhost`, `127.0.0.1` and `[::1]` |
+| `MISSION_CONTROL_URL` | Required. The app's address, without a path: `wss://…`, or `ws://…` only for `localhost`, `127.0.0.1` and `[::1]` |
 | `MISSION_CONTROL_API_KEY_FILE` | Required. Path of the file that holds the API key |
 | `DEV_HOST_NAME` | Optional. The name the app lists this machine under. The machine's hostname when it isn't set |
 

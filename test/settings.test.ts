@@ -25,6 +25,7 @@ await test("uses the hostname only without a name, and ws:// only for this machi
   const blankName = { ...local, DEV_HOST_NAME: " " };
   const remote = { ...local, MISSION_CONTROL_URL: "wss://app.example" };
   const remoteWithoutTls = { ...local, MISSION_CONTROL_URL: "ws://app.example" };
+  const withPath = { ...local, MISSION_CONTROL_URL: "wss://app.example/mission-control/" };
 
   assert.equal(readSettings(local, "machine-1").name, "machine-1");
   assert.equal(readSettings(named, "machine-1").name, "build-box");
@@ -33,6 +34,7 @@ await test("uses the hostname only without a name, and ws:// only for this machi
   assert.equal(readSettings(local, "machine-1").url.href, "ws://localhost:3000/");
   assert.equal(readSettings(remote, "machine-1").url.href, "wss://app.example/");
   assert.throws(() => readSettings(remoteWithoutTls, "machine-1"), /MISSION_CONTROL_URL/);
+  assert.throws(() => readSettings(withPath, "machine-1"), /MISSION_CONTROL_URL/);
 });
 
 await test("removes whitespace around the key, and never quotes a key it refuses, even as the file's path", () => {
