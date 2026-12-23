@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostNotification",
+  "description": "A JSON-RPC 2.0 notification from a host to the server.",
+  "oneOf": [
+    {
+      "description": "Must be the first message on a connection.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "register"
+        },
+        "params": {
+          "$ref": "#/$defs/Registration"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "params"
+      ]
+    }
+  ],
+  "$defs": {
+    "Registration": {
+      "type": "object",
+      "properties": {
+        "hostname": {
+          "type": "string"
+        },
+        "name": {
+          "description": "Identifies the host among its user's hosts. Must not be blank.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "hostname"
+      ]
+    }
+  }
+}
