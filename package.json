@@ -10,7 +10,10 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "node --test \"test/*.test.ts\"",
-    "protocol": "json2ts --no-additionalProperties --input protocol/host-notification.schema.json --output src/protocol.ts"
+    "protocol": "rm -rf src/protocol && json2ts --no-additionalProperties --input protocol --output src/protocol"
+  },
+  "dependencies": {
+    "typebox": "1.3.27"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

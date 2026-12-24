@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { HostNotification, Registration } from "./protocol.ts";
+import type { HostNotification, Registration } from "./protocol/host-notification.schema.d.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 

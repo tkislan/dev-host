@@ -54,7 +54,7 @@ npm run typecheck
 npm run lint
 npm run format     # writes; npm run format:check only checks
 npm test
-npm run protocol   # writes src/protocol.ts, after protocol/host-notification.schema.json changed
+npm run protocol   # rewrites src/protocol/, after a schema in protocol/ changed
 ```
 
 There is no build step ([0002](docs/adr/0002-run-typescript-source-without-a-build.md)). CI runs the typecheck,
@@ -64,10 +64,10 @@ in `.nvmrc` and on 22.19.0, the oldest supported one. After changing a `uses:` l
 
 `npm start` runs Node with `exec`, because the shell that npm starts doesn't pass SIGTERM on to it.
 
-`protocol/host-notification.schema.json` is a copy of
-[pi-mission-control's](https://github.com/tkislan/pi-mission-control/blob/main/crates/protocol/host-notification.schema.json).
-Change it there first, copy it from a merged commit, and name that commit in the commit message. CI fails when
-`src/protocol.ts` doesn't match the schema.
+Each of the two schema files in `protocol/` is a copy of the file with the same name in
+[pi-mission-control's `crates/protocol/`](https://github.com/tkislan/pi-mission-control/tree/main/crates/protocol).
+Change it there first, copy it from a merged commit, and name that commit in the commit message. The types in
+`src/protocol/` are generated from the copies, and CI fails when they don't match.
 
 Tests that need Pi run it with [its fake model](docs/kb/pi-with-a-fake-model.md), so they need no account, key, or
 network.

@@ -26,9 +26,106 @@
         "jsonrpc",
         "params"
       ]
+    },
+    {
+      "description": "Replaces the git status that the host sent before.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitStatus"
+        },
+        "params": {
+          "$ref": "#/$defs/GitStatusReport"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "params"
+      ]
     }
   ],
   "$defs": {
+    "GitStatus": {
+      "description": "What `HEAD` points to in a git checkout.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "branch": {
+              "type": "string"
+            },
+            "commit": {
+              "type": "string"
+            },
+            "head": {
+              "type": "string",
+              "const": "branch"
+            }
+          },
+          "required": [
+            "head",
+            "branch",
+            "commit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "commit": {
+              "type": "string"
+            },
+            "head": {
+              "type": "string",
+              "const": "detached"
+            }
+          },
+          "required": [
+            "head",
+            "commit"
+          ]
+        },
+        {
+          "description": "A branch without a commit, as after `git init`.",
+          "type": "object",
+          "properties": {
+            "head": {
+              "type": "string",
+              "const": "unborn"
+            }
+          },
+          "required": [
+            "head"
+          ]
+        }
+      ]
+    },
+    "GitStatusReport": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "description": "Null when the host's folder isn't in a git repository.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ]
+    },
     "Registration": {
       "type": "object",
       "properties": {
