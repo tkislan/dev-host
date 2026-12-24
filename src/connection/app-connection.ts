@@ -1,55 +1,74 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { GitStatusWatcher } from "./git-status.ts";
+import type { IHostService, ILogger } from "../common/types.ts";
+import type { IGitStatusWatcher } from "../git/types.ts";
+import type { GitStatus, HostNotification } from "../protocol/host-notification.schema.d.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type {
-  GitStatus,
-  HostNotification,
-  Registration,
-} from "./protocol/host-notification.schema.d.ts";
+import type { IConnectionOptions } from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
-export interface ConnectionOptions {
-  url: URL;
-  apiKey: string;
-  registration: Registration;
-  gitStatus: GitStatusWatcher;
-  /** How long the server has to confirm the registration, from the start of a connection attempt. */
-  registrationTimeoutMs: number;
-  retryDelayMs: number;
-  signal: AbortSignal;
-}
-
 /**
- * Keeps the host connected and registered, and sends its git status, until the signal fires. Returns even if the server
- * never answers the close.
+ * Keeps the host connected and registered, and sends its git status. `dispose()` finishes even if the server never
+ * answers the close.
  */
-export async function keepConnected(options: ConnectionOptions): Promise<void> {
-  const { url, apiKey, retryDelayMs, signal } = options;
-  while (!signal.aborted) {
-    const socket = new WebSocket(new URL("/api/hosts/connect", url), {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    const endReason = await registerAndWaitForEnd(socket, options);
-    if (!signal.aborted) {
-      console.error(`${url.host}: ${endReason}. Trying again in ${retryDelayMs / 1_000} seconds.`);
-      await delay(retryDelayMs, undefined, { signal }).catch((error: unknown) => {
-        if (!signal.aborted) {
-          throw error;
-        }
+export class AppConnection implements IHostService {
+  readonly #options: IConnectionOptions;
+  readonly #gitStatus: IGitStatusWatcher;
+  readonly #logger: ILogger;
+  readonly #stop = new AbortController();
+  #stopped: Promise<void> | undefined;
+
+  constructor(options: IConnectionOptions, gitStatus: IGitStatusWatcher, logger: ILogger) {
+    this.#options = options;
+    this.#gitStatus = gitStatus;
+    this.#logger = logger;
+  }
+
+  activate(): void {
+    this.#stopped = this.#keepConnected();
+  }
+
+  async dispose(): Promise<void> {
+    this.#stop.abort();
+    await this.#stopped;
+  }
+
+  async #keepConnected(): Promise<void> {
+    const { url, apiKey, retryDelayMs } = this.#options;
+    const { signal } = this.#stop;
+    while (!signal.aborted) {
+      const socket = new WebSocket(new URL("/api/hosts/connect", url), {
+        headers: { Authorization: `Bearer ${apiKey}` },
       });
+      const endReason = await registerAndWaitForEnd(socket, {
+        ...this.#options,
+        gitStatus: this.#gitStatus,
+        logger: this.#logger,
+        signal,
+      });
+      if (!signal.aborted) {
+        this.#logger.error(
+          `${url.host}: ${endReason}. Trying again in ${retryDelayMs / 1_000} seconds.`,
+        );
+        await delay(retryDelayMs, undefined, { signal }).catch((error: unknown) => {
+          if (!signal.aborted) {
+            throw error;
+          }
+        });
+      }
     }
   }
 }
 
 async function registerAndWaitForEnd(
   socket: WebSocket,
-  options: Pick<
-    ConnectionOptions,
-    "registration" | "gitStatus" | "registrationTimeoutMs" | "signal"
-  >,
+  options: Pick<IConnectionOptions, "registration" | "registrationTimeoutMs"> & {
+    gitStatus: IGitStatusWatcher;
+    logger: ILogger;
+    signal: AbortSignal;
+  },
 ): Promise<string> {
-  const { registration, gitStatus, registrationTimeoutMs, signal } = options;
+  const { registration, gitStatus, registrationTimeoutMs, logger, signal } = options;
   const ended = Promise.withResolvers<string>();
   let opened = false;
   let closeTimeout: NodeJS.Timeout | undefined;
@@ -72,7 +91,7 @@ async function registerAndWaitForEnd(
   }, registrationTimeoutMs);
   const stopSending = sendGitStatusOnceRegistered(socket, gitStatus, () => {
     clearTimeout(registrationTimeout);
-    console.log(`Connected as ${registration.name}`);
+    logger.info(`Connected as ${registration.name}`);
   });
 
   socket.addEventListener("open", () => {
@@ -95,7 +114,7 @@ async function registerAndWaitForEnd(
 
 function sendGitStatusOnceRegistered(
   socket: WebSocket,
-  gitStatus: ConnectionOptions["gitStatus"],
+  gitStatus: IGitStatusWatcher,
   onRegistered: () => void,
 ): () => void {
   function sendStatus(status: GitStatus | null): void {

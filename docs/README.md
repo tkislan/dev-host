@@ -16,6 +16,7 @@ which made the host.
 - [0006: Answer Pi's questions only through its dialogs](adr/0006-answer-questions-only-through-dialogs.md)
 - [0007: Read the API key from a file](adr/0007-read-the-api-key-from-a-file.md)
 - [0008: Read git through `@napi-rs/simple-git`](adr/0008-read-git-through-simple-git.md)
+- [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 
 ## Knowledge
 
@@ -25,6 +26,7 @@ which made the host.
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
 - [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, message sizes, and what differs between
   Node versions
+- [Inversify and its logger](kb/inversify.md): what the typecheck misses, child containers, and writing to stdout
 - [How Pi's subagents reach the app](kb/pi-subagents.md)
 - [Running Pi without a real model](kb/pi-with-a-fake-model.md)
 - [Pi behavior](kb/pi-behavior.md): subagents, stopping a run, and entries, as found through the extension API

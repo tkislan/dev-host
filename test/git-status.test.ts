@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { watchGitStatus, type GitStatusWatcher } from "../src/git-status.ts";
+import { GitStatusWatcher } from "../src/git/git-status-watcher.ts";
 import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
+import { fakeLogger } from "./fake-logger.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const WAIT_MS = 5_000;
@@ -25,17 +26,19 @@ const GIT_ENVIRONMENT = {
 
 let root: string;
 let checkout: string;
-let stop: AbortController;
+let logger: ReturnType<typeof fakeLogger>;
+let watcher: GitStatusWatcher;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "dev-host-git-"));
   checkout = join(root, "checkout");
   git(root, "init", "--quiet", "--initial-branch=main", checkout);
-  stop = new AbortController();
+  logger = fakeLogger();
+  watcher = new GitStatusWatcher({ directory: checkout }, logger);
 });
 
 afterEach(() => {
-  stop.abort();
+  watcher.dispose();
   rmSync(root, { recursive: true });
 });
 
@@ -43,8 +46,7 @@ await test(
   "announces each new commit, branch, detached HEAD and deleted checkout, and logs what fails",
   TIMEOUT,
   async (t) => {
-    const errorLog = t.mock.method(console, "error", () => {});
-    const watcher = watchGitStatus(checkout, stop.signal);
+    watcher.activate();
     const changes = t.mock.fn();
     watcher.events.on("change", changes);
     assert.deepEqual(watcher.read(), { head: "unborn" });
@@ -86,8 +88,8 @@ await test(
       rmSync(checkout, { recursive: true });
     });
     assert.equal(status, null);
-    assert.match(errorLog.mock.calls[0]?.arguments[0], /NotFound/);
-    assert.match(errorLog.mock.calls[1]?.arguments[0], /ENOENT/);
+    assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /NotFound/);
+    assert.match(logger.error.mock.calls[1]?.arguments[0] ?? "", /ENOENT/);
     assert.equal(changes.mock.callCount(), 7);
   },
 );
@@ -99,7 +101,8 @@ await test(
     commit(checkout);
     const worktree = join(root, "worktree");
     git(checkout, "worktree", "add", "--quiet", "-b", "c/d", worktree);
-    const watcher = watchGitStatus(worktree, stop.signal);
+    watcher = new GitStatusWatcher({ directory: worktree }, logger);
+    watcher.activate();
 
     let status = await announced(watcher, "a commit in the worktree", () => {
       commitWithLibrary(worktree);
@@ -120,7 +123,7 @@ await test(
     commit(checkout);
     git(checkout, "branch", "docs/old");
     git(checkout, "switch", "--quiet", "--orphan", "docs/new");
-    const watcher = watchGitStatus(checkout, stop.signal);
+    watcher.activate();
     assert.deepEqual(watcher.read(), { head: "unborn" });
 
     let status = await announced(watcher, "the first commit", () => commit(checkout));
@@ -131,16 +134,34 @@ await test(
   },
 );
 
-await test("reports no status for a repository that the library refuses to open", TIMEOUT, (t) => {
-  const errorLog = t.mock.method(console, "error", () => {});
+await test("reports no status for a repository that the library refuses to open", TIMEOUT, () => {
   git(checkout, "config", "core.repositoryformatversion", "1");
   git(checkout, "config", "extensions.refStorage", "reftable");
 
-  const watcher = watchGitStatus(checkout, stop.signal);
+  watcher.activate();
 
   assert.equal(watcher.read(), null);
-  assert.match(errorLog.mock.calls[0]?.arguments[0], /extensions\.refstorage/);
+  assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /extensions\.refstorage/);
 });
+
+await test(
+  "ends its watches and a change that is still settling when disposed",
+  TIMEOUT,
+  async () => {
+    watcher.activate();
+    commit(checkout);
+    await until(() => countActive("Timeout") > 0, "the commit to start settling");
+
+    watcher.dispose();
+
+    assert.equal(countActive("Timeout"), 0);
+    await until(() => countActive("FSEventWrap") === 0, "the file watches to end");
+  },
+);
+
+function countActive(resource: string): number {
+  return process.getActiveResourcesInfo().filter((active) => active === resource).length;
+}
 
 function git(directory: string, ...args: string[]): string {
   return execFileSync("git", args, {

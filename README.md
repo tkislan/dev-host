@@ -39,3 +39,6 @@ Outside a git repository, the host reports none, and logs that it found no repos
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
 later. Ctrl-C or SIGTERM stops it.
+
+The host logs to stdout, errors included, and keeps running when the program that reads the log ends. Closing the
+terminal it runs in stops it.

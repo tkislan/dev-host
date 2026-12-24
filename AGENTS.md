@@ -90,6 +90,20 @@ ahead of it.
 - A prompt sent while a session is running needs `steer` or `followUp`; `prompt()` rejects one without that
   choice. Wait for `agent_settled`, not `agent_end`, to know that Pi won't continue on its own.
 
+To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
+[how Inversify behaves](docs/kb/inversify.md)):
+
+- Each feature has a folder under `src/` with its own `service-registry.ts`. Load it in `src/container.ts`, or in
+  `src/session/service-registry.ts` when its services belong to a session.
+- Everything that is injected has an interface and a symbol of the same name.
+- Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
+  `src/container.ts`, `src/main.ts` and the session factory may import `inversify`.
+- A constructor has no side effects. Start the work in `activate()`, and end everything it started in `dispose()`.
+- Bind a host service under `IHostService` and a session service under `ISessionService`. Never use one symbol for both:
+  a session without services of its own would get the host's, and ending it would stop them.
+- Set `defaultScope: "Singleton"` on every container. A child container doesn't inherit it.
+- Log only through the injected `ILogger`.
+
 ## Constraints
 
 - **Ask before adding a dependency**, and record the choice as an ADR. One that is already

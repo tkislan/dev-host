@@ -1,33 +1,46 @@
+import { ConsoleLogger } from "@inversifyjs/logger";
 import { hostname } from "node:os";
-import { keepConnected } from "./connection.ts";
-import { watchGitStatus } from "./git-status.ts";
+import { IHostService } from "./common/types.ts";
+import { createContainer } from "./container.ts";
 import { readSettings, type Settings } from "./settings.ts";
 
 const RETRY_DELAY_MS = 5_000;
 // As long as the server waits for `register`.
 const REGISTRATION_TIMEOUT_MS = 10_000;
 
+// Without an `error` listener, writing a log line to a closed pipe or terminal ends the host.
+process.stdout.on("error", () => {});
+const logger = new ConsoleLogger("dev-host");
+
 const machine = hostname();
 let settings: Settings;
 try {
   settings = readSettings(process.env, machine);
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+  logger.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
-const stop = new AbortController();
+const stop = Promise.withResolvers<void>();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => stop.abort());
+  process.on(signal, () => stop.resolve());
 }
 
-await keepConnected({
-  url: settings.url,
-  apiKey: settings.apiKey,
-  registration: { name: settings.name, hostname: machine },
-  gitStatus: watchGitStatus(process.cwd(), stop.signal),
-  registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
-  retryDelayMs: RETRY_DELAY_MS,
-  signal: stop.signal,
-});
+const services = createContainer({
+  logger,
+  gitStatus: { directory: process.cwd() },
+  connection: {
+    url: settings.url,
+    apiKey: settings.apiKey,
+    registration: { name: settings.name, hostname: machine },
+    registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
+    retryDelayMs: RETRY_DELAY_MS,
+  },
+}).getAll<IHostService>(IHostService);
+for (const service of services) {
+  service.activate();
+}
+
+await stop.promise;
+await Promise.all(services.map(async (service) => service.dispose()));
 process.exit(0);
