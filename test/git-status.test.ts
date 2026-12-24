@@ -113,6 +113,24 @@ await test(
   },
 );
 
+await test(
+  "announces the commits of a new branch whose folder another branch already made",
+  TIMEOUT,
+  async () => {
+    commit(checkout);
+    git(checkout, "branch", "docs/old");
+    git(checkout, "switch", "--quiet", "--orphan", "docs/new");
+    const watcher = watchGitStatus(checkout, stop.signal);
+    assert.deepEqual(watcher.read(), { head: "unborn" });
+
+    let status = await announced(watcher, "the first commit", () => commit(checkout));
+    assert.deepEqual(status, { head: "branch", branch: "docs/new", commit: headOf(checkout) });
+
+    status = await announced(watcher, "the second commit", () => commit(checkout));
+    assert.deepEqual(status, { head: "branch", branch: "docs/new", commit: headOf(checkout) });
+  },
+);
+
 await test("reports no status for a repository that the library refuses to open", TIMEOUT, (t) => {
   const errorLog = t.mock.method(console, "error", () => {});
   git(checkout, "config", "core.repositoryformatversion", "1");

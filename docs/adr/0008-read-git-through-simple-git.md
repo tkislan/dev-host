@@ -28,3 +28,4 @@ command's output, and it works on a machine without `git` installed. Watching fo
 - The host depends on a native binary of about 8 MB (8.6 MB on Linux x64).
 - One person writes the library. npm lists a second publisher.
 - A repository in git's `reftable` format has no status.
+- The library gives no name for a branch without a commit, so the host reads that one from the `HEAD` file itself.

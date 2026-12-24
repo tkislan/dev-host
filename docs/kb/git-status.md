@@ -17,6 +17,8 @@ Seen on 2026-12-23 on Linux with git 2.43.0, gitui 0.28.1, several git libraries
 - The branch's file is missing before the first commit and after `git gc`. For a branch such as `a/b`, its folder can be
   missing too, as after `git pack-refs --all`. `git gc` deletes and recreates that folder, which silently ends a watch
   on it.
+- That folder can also exist before the branch's first commit, as after `git switch --orphan docs/new` next to
+  `docs/old`. The commit then causes no event in `refs/heads`, only in `refs/heads/docs`.
 - A read during a change can find the old commit or none. A read 100 ms after the last event almost always finds the new
   one, and otherwise the next event corrects it.
 - `git commit` causes no event named `HEAD` in the git directory, only ones on `HEAD.lock`.
@@ -37,14 +39,9 @@ It wraps the C library libgit2, comes as a prebuilt binary, and works without `g
 - Errors have a `code`: `NotFound` from `discover` without a repository, and `UnbornBranch` from `head` before the first
   commit.
 - The name of the unborn branch is only in the error's text: no call reads what `HEAD` names without resolving it.
+  The host reads the name from the `HEAD` file.
 - `GitErrorCode` can't be imported under `verbatimModuleSyntax`, which `tsconfig.json` sets. Check `"code" in error`
   and compare it with the string.
 - With a damaged `HEAD`, `discover` still succeeds and `head()` throws.
 - With `extensions.refStorage` set, as in a `reftable` repository, `discover` throws `unsupported extension name`. Tried
   by setting it by hand: git 2.43.0 can't create such a repository.
-
-## A change the host misses
-
-On an unborn branch the host doesn't know the branch's name, so it watches `refs/heads`. When the branch's folder
-already exists, as after `git switch --orphan docs/new` next to `docs/old`, commits on it cause no event there. The host
-keeps reporting `unborn` until `HEAD` changes or it registers again.

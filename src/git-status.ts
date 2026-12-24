@@ -1,10 +1,11 @@
 import { Repository } from "@napi-rs/simple-git";
 import { EventEmitter } from "node:events";
-import { watch, type FSWatcher, type WatchListener } from "node:fs";
+import { readFileSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { GitStatus } from "./protocol/host-notification.schema.d.ts";
 
+const HEAD_BRANCH_REGEX = /^ref: refs\/heads\/(.+)/;
 // A read while a program is still changing the files can find the old commit, or none.
 const SETTLE_MS = 100;
 
@@ -52,7 +53,16 @@ export function watchGitStatus(directory: string, signal: AbortSignal): GitStatu
   function update(): void {
     const found = readNow();
     branchWatcher?.close();
-    const folder = found?.head === "branch" ? dirname(join(heads, found.branch)) : heads;
+    let branch = found?.head === "branch" ? found.branch : undefined;
+    // The library gives no name for a branch without a commit, and that branch's folder can exist already.
+    if (found?.head === "unborn") {
+      try {
+        branch = HEAD_BRANCH_REGEX.exec(readFileSync(join(gitDirectory, "HEAD"), "utf8"))?.[1];
+      } catch (error) {
+        report(error);
+      }
+    }
+    const folder = branch === undefined ? heads : dirname(join(heads, branch));
     branchWatcher = watchNearest(folder, settle);
     // A change made before the watch started causes no event.
     const next = readNow();
