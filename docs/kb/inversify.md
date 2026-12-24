@@ -1,9 +1,7 @@
-# Inversify and its logger
+# Inversify
 
-Tried on 2026-12-24 on Linux x64 with `inversify` 8.3.1, `@inversifyjs/logger` 2.0.2 and winston 3.19.0, on Node 22.19.0
-and 26.15.0. Where no version is named, both did the same.
-
-## The container
+Tried on 2026-12-24 on Linux x64 with `inversify` 8.3.1 on Node 22.19.0 and 26.15.0. Where no version is named, both did
+the same.
 
 - **A decorator doesn't run from source.** Node stops with `SyntaxError: Invalid or unexpected token`, for `@injectable`
   on a class and for `@inject` on a parameter. `--experimental-transform-types` didn't help on 22.19.0, and 26.15.0 has
@@ -24,17 +22,3 @@ and 26.15.0. Where no version is named, both did the same.
   [the documentation](https://inversify.io/docs/api/container/) said that options "will be shared by child containers
   created from the Container if you do not provide options for them".
 - **`toService` gives the same singleton under a second identifier.** The service was constructed once.
-
-## `ConsoleLogger`
-
-- **It prints only `info`, `warn` and `error`, all to stdout.** It drops `http`, `verbose`, `debug` and `silly` without
-  an error, even when `logTypes` lists them.
-- **It always colors the lines**, also when stdout is a file, and in a pipe with `NO_COLOR=1`.
-- **It writes to `process.stdout` directly.** Without an `error` listener there, the first write to a closed pipe
-  (`EPIPE`) or a closed terminal (`EIO`) ended the process with code 1. With `console.log`, the second write did. With
-  the listener, the process kept running.
-- **A line logged right before `process.exit()` arrives if it fits in the pipe.** It arrived in a file, and in an empty
-  pipe that was read only after the exit. A full pipe got nothing, and of 2,000 lines written while nobody read, 786
-  arrived.
-- **A message with a token such as `%s`, `%d` or `%%` loses the logger's name.** The text stays as it is, but the line
-  starts with `[InversifyJS]`. `100% sure` and `file%20name` weren't affected.

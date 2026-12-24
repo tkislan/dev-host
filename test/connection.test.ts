@@ -176,10 +176,10 @@ await test(
 );
 
 await test(
-  "logs why it has no git status, and exits with code 0 after SIGINT though the server never answers the close",
+  "logs only from the level it is given, and exits with code 0 after SIGINT though the server never answers the close",
   TIMEOUT,
   async (t) => {
-    const { host, socket } = await startHost(t, temporaryDirectory(t));
+    const { host, socket } = await startHost(t, temporaryDirectory(t), "error");
     const output = text(host.stdout);
     assert.deepEqual(await confirmRegistration(socket), gitStatusMessage(null));
 
@@ -188,7 +188,7 @@ await test(
     // Only a host that still waits for the server's close can answer.
     await assertNothingSent(socket);
     assert.deepEqual(await once(host, "exit"), [0, null]);
-    assert.match(await output, /^.+Git status of .+NotFound.+\n.+Connected as .+\n$/);
+    assert.match(await output, /^\{.+"level":"error","message":"Git status of .+NotFound.+\}\n$/);
   },
 );
 
@@ -206,7 +206,7 @@ await test(
     assert.equal((await receiveFrame(socket)).opcode, CLOSE);
     socket.end();
     assert.deepEqual(await once(host, "exit"), [0, null]);
-    assert.match(await output, /^.+Connected as .+\n$/);
+    assert.match(await output, /^\{.+"level":"info","message":"Connected as .+\}\n$/);
   },
 );
 
@@ -228,12 +228,16 @@ function temporaryDirectory(t: TestContext): string {
   return directory;
 }
 
-async function startHost(t: TestContext, directory: string) {
+async function startHost(t: TestContext, directory: string, logLevel = "info") {
   const keyFile = join(directory, "api-key");
   writeFileSync(keyFile, "key-1");
   const host = spawn(process.execPath, [join(import.meta.dirname, "../src/main.ts")], {
     cwd: directory,
-    env: { MISSION_CONTROL_URL: url, MISSION_CONTROL_API_KEY_FILE: keyFile },
+    env: {
+      MISSION_CONTROL_URL: url,
+      MISSION_CONTROL_API_KEY_FILE: keyFile,
+      DEV_HOST_LOG_LEVEL: logLevel,
+    },
     stdio: ["ignore", "pipe", "inherit"],
   });
   t.after(() => host.kill("SIGKILL"));

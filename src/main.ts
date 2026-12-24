@@ -1,5 +1,5 @@
-import { ConsoleLogger } from "@inversifyjs/logger";
 import { hostname } from "node:os";
+import { JsonLogger } from "./common/json-logger.ts";
 import { IHostService } from "./common/types.ts";
 import { createContainer } from "./container.ts";
 import { readSettings, type Settings } from "./settings.ts";
@@ -10,14 +10,13 @@ const REGISTRATION_TIMEOUT_MS = 10_000;
 
 // Without an `error` listener, writing a log line to a closed pipe or terminal ends the host.
 process.stdout.on("error", () => {});
-const logger = new ConsoleLogger("dev-host");
 
 const machine = hostname();
 let settings: Settings;
 try {
   settings = readSettings(process.env, machine);
 } catch (error) {
-  logger.error(error instanceof Error ? error.message : String(error));
+  new JsonLogger("error").error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
@@ -27,7 +26,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const services = createContainer({
-  logger,
+  logger: new JsonLogger(settings.logLevel),
   gitStatus: { directory: process.cwd() },
   connection: {
     url: settings.url,

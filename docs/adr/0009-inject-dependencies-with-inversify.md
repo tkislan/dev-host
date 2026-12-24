@@ -18,7 +18,6 @@ An [Inversify](https://inversify.io) container creates the services, without dec
   its services with `toResolvedValue`, and `src/container.ts` loads the registries.
 - `activate()` starts a service and `dispose()` ends everything it started. Constructors have no side effects.
 - Each session gets a child container, with services of its own and access to the host's.
-- The host logs through `ConsoleLogger` from `@inversifyjs/logger`, which writes to stdout.
 
 ## Alternatives
 
@@ -33,6 +32,4 @@ An [Inversify](https://inversify.io) container creates the services, without dec
 ## Consequences
 
 - The typecheck doesn't see a wrong or missing symbol. The tests that start the real program have to prove the wiring.
-- The host installs 38 more packages, about 11 MB: 8 for `inversify`, and 30 for the logger, which needs winston as a
-  peer dependency.
-- All log lines go to stdout, errors included, so redirecting stderr no longer separates the errors.
+- The host installs 8 more packages, about 7 MB.

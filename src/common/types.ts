@@ -1,6 +1,11 @@
+export type LogFields = Record<string, unknown>;
+
+/** The time, the level and the message win over fields of the same name. */
 export interface ILogger {
-  info(message: string): void;
-  error(message: string): void;
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
 }
 export const ILogger = Symbol("ILogger");
 

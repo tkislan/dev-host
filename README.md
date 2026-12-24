@@ -35,10 +35,11 @@ Outside a git repository, the host reports none, and logs that it found no repos
 |---|---|
 | `MISSION_CONTROL_URL` | Required. The app's address, without a path: `wss://…`, or `ws://…` only for `localhost`, `127.0.0.1` and `[::1]` |
 | `MISSION_CONTROL_API_KEY_FILE` | Required. Path of the file that holds the API key |
+| `DEV_HOST_LOG_LEVEL` | Optional. The least severe level that is logged: `debug`, `info`, `warn` or `error`. `info` when it isn't set |
 | `DEV_HOST_NAME` | Optional. The name the app lists this machine under. The machine's hostname when it isn't set. Two hosts on one machine each need their own |
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
 later. Ctrl-C or SIGTERM stops it.
 
-The host logs to stdout, errors included, and keeps running when the program that reads the log ends. Closing the
-terminal it runs in stops it.
+The host logs to stdout, errors included, one JSON object per line with `time`, `level` and `message`. It keeps running
+when the program that reads the log ends. Closing the terminal it runs in stops it.
