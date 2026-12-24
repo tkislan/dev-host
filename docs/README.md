@@ -15,12 +15,14 @@ which made the host.
 - [0005: Run sessions through Pi's SDK in a TypeScript host](adr/0005-run-sessions-through-the-pi-sdk.md), partly superseded by 0006
 - [0006: Answer Pi's questions only through its dialogs](adr/0006-answer-questions-only-through-dialogs.md)
 - [0007: Read the API key from a file](adr/0007-read-the-api-key-from-a-file.md)
+- [0008: Read git through `@napi-rs/simple-git`](adr/0008-read-git-through-simple-git.md)
 
 ## Knowledge
 
 - [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
+- [Reading and watching a git checkout](kb/git-status.md): git's files, the library's calls, and a change the host misses
 - [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, and what differs between Node versions
 - [How Pi's subagents reach the app](kb/pi-subagents.md)
 - [Running Pi without a real model](kb/pi-with-a-fake-model.md)

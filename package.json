@@ -13,6 +13,7 @@
     "protocol": "rm -rf src/protocol && json2ts --no-additionalProperties --input protocol --output src/protocol"
   },
   "dependencies": {
+    "@napi-rs/simple-git": "1.2.0",
     "typebox": "1.3.27"
   },
   "devDependencies": {
