@@ -1,4 +1,4 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["**/*.md", "protocol/host-notification.schema.json", "src/protocol.ts"]
+  "ignorePatterns": ["**/*.md", "/protocol/", "/src/protocol/"]
 }

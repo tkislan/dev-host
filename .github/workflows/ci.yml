@@ -26,7 +26,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      - run: npm run protocol && git diff --exit-code src/protocol.ts
+      - run: npm run protocol && git add --all && git diff --cached --exit-code
       - run: npm test
       # The oldest Node that package.json allows reports a refused WebSocket handshake differently.
       - uses: actions/setup-node@v7.2.0
