@@ -23,7 +23,8 @@ which made the host.
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, the library's calls, and a change the host misses
-- [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, and what differs between Node versions
+- [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, message sizes, and what differs between
+  Node versions
 - [How Pi's subagents reach the app](kb/pi-subagents.md)
 - [Running Pi without a real model](kb/pi-with-a-fake-model.md)
 - [Pi behavior](kb/pi-behavior.md): subagents, stopping a run, and entries, as found through the extension API
