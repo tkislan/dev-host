@@ -38,13 +38,14 @@ interface Handshake {
   socket: Duplex;
 }
 
-class StubWatcher extends EventEmitter<{ change: [GitStatus | null] }> {
+class StubWatcher {
+  events = new EventEmitter<{ change: [GitStatus | null] }>();
   status: GitStatus | null = { head: "branch", branch: "main", commit: "1".repeat(40) };
   read = () => this.status;
 
   change(status: GitStatus | null): void {
     this.status = status;
-    this.emit("change", status);
+    this.events.emit("change", status);
   }
 }
 
@@ -121,7 +122,7 @@ await test(
 
     third.socket.destroy();
     const fourth = await nextHandshake();
-    assert.equal(gitStatus.listenerCount("change"), 0);
+    assert.equal(gitStatus.events.listenerCount("change"), 0);
     gitStatus.change({ head: "unborn" });
     accept(fourth);
     assert.deepEqual(await receiveMessage(fourth.socket), REGISTER);
@@ -193,7 +194,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
       host.kill(signal);
       assert.deepEqual(await once(host, "exit"), [0, null]);
-      assert.equal(await errorOutput, "");
+      assert.match(await errorOutput, /^Git status of .+NotFound.+\n$/);
     },
   );
 }

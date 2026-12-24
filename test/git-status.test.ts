@@ -46,7 +46,7 @@ await test(
     const errorLog = t.mock.method(console, "error", () => {});
     const watcher = watchGitStatus(checkout, stop.signal);
     const changes = t.mock.fn();
-    watcher.on("change", changes);
+    watcher.events.on("change", changes);
     assert.deepEqual(watcher.read(), { head: "unborn" });
 
     let status = await announced(watcher, "the first commit", () => commit(checkout));
@@ -177,7 +177,7 @@ async function announced(
   const timeout = setTimeout(() => {
     next.reject(new Error(`No status was announced after ${what}`));
   }, WAIT_MS);
-  watcher.once("change", next.resolve);
+  watcher.events.once("change", next.resolve);
   change();
   try {
     return await next.promise;

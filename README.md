@@ -29,7 +29,7 @@ node <path to dev-host>/src/main.ts
 ```
 
 `npm start` isn't for this: it runs the program in dev-host's own folder, so the host would report dev-host's checkout.
-Outside a git repository, the host reports none.
+Outside a git repository, the host reports none, and logs that it found no repository.
 
 | Variable | Meaning |
 |---|---|

@@ -9,43 +9,45 @@ const HEAD_BRANCH_REGEX = /^ref: refs\/heads\/(.+)/;
 // A read while a program is still changing the files can find the old commit, or none.
 const SETTLE_MS = 100;
 
-export type GitStatusWatcher = EventEmitter<{ change: [GitStatus | null] }> & {
+export type GitStatusWatcher = {
+  /** Emits `change` with each new status. */
+  events: EventEmitter<{ change: [GitStatus | null] }>;
   /** Reads the status now. What it finds isn't emitted as `change` afterwards. */
   read: () => GitStatus | null;
 };
 
 /**
- * Follows the checkout at or above `directory` until `signal` fires, and emits `change` with each new status. The status
- * is `null` outside a repository, and while the repository can't be read. Never throws.
+ * Follows the checkout at or above `directory` until `signal` fires. The status is `null` outside a repository, and
+ * while the repository can't be read. Never throws.
  */
 export function watchGitStatus(directory: string, signal: AbortSignal): GitStatusWatcher {
   const events = new EventEmitter<{ change: [GitStatus | null] }>();
-  const report = (error: unknown) => {
+  const logFailure = (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`Git status of ${directory}: ${message}`);
   };
-  const repository = discover(directory, report);
+  const repository = discover(directory, logFailure);
   if (repository === undefined) {
-    return Object.assign(events, { read: () => null });
+    return { events, read: () => null };
   }
 
   const gitDirectory = resolve(repository.path());
   // Git keeps a linked worktree's own directory at `worktrees/<id>` in the shared one, which holds `refs`.
   const sharedDirectory = repository.isWorktree() ? resolve(gitDirectory, "../..") : gitDirectory;
   const heads = join(sharedDirectory, "refs", "heads");
-  const readNow = () => readStatus(repository, report);
+  const readNow = () => readStatus(repository, logFailure);
   let status: GitStatus | null = null;
   let branchWatcher: FSWatcher | undefined;
   let settling: NodeJS.Timeout | undefined;
 
   function watchNearest(folder: string, listener: WatchListener<string>): FSWatcher | undefined {
     try {
-      return watch(folder, { signal }, listener).on("error", report);
+      return watch(folder, { signal }, listener).on("error", logFailure);
     } catch (error) {
       if (hasCode(error, "ENOENT") && folder !== sharedDirectory) {
         return watchNearest(dirname(folder), listener);
       }
-      report(error);
+      logFailure(error);
       return undefined;
     }
   }
@@ -59,7 +61,7 @@ export function watchGitStatus(directory: string, signal: AbortSignal): GitStatu
       try {
         branch = HEAD_BRANCH_REGEX.exec(readFileSync(join(gitDirectory, "HEAD"), "utf8"))?.[1];
       } catch (error) {
-        report(error);
+        logFailure(error);
       }
     }
     const folder = branch === undefined ? heads : dirname(join(heads, branch));
@@ -84,32 +86,34 @@ export function watchGitStatus(directory: string, signal: AbortSignal): GitStatu
   });
   update();
   signal.addEventListener("abort", () => clearTimeout(settling));
-  return Object.assign(events, {
+  return {
+    events,
     read: () => {
       status = readNow();
       return status;
     },
-  });
+  };
 }
 
-function discover(directory: string, report: (error: unknown) => void): Repository | undefined {
+function discover(directory: string, logFailure: (error: unknown) => void): Repository | undefined {
   try {
     return Repository.discover(directory);
   } catch (error) {
-    if (!hasCode(error, "NotFound")) {
-      report(error);
-    }
+    logFailure(error);
     return undefined;
   }
 }
 
-function readStatus(repository: Repository, report: (error: unknown) => void): GitStatus | null {
+function readStatus(
+  repository: Repository,
+  logFailure: (error: unknown) => void,
+): GitStatus | null {
   try {
     const head = repository.head();
     const commit = head.target();
     const branch = head.isBranch() ? head.shorthand() : undefined;
     if (commit === null || branch === null) {
-      report(new Error("HEAD has no commit hash, or a branch name that isn't UTF-8"));
+      logFailure(new Error("HEAD has no commit hash, or a branch name that isn't UTF-8"));
       return null;
     }
     return branch === undefined ? { head: "detached", commit } : { head: "branch", branch, commit };
@@ -117,7 +121,7 @@ function readStatus(repository: Repository, report: (error: unknown) => void): G
     if (hasCode(error, "UnbornBranch")) {
       return { head: "unborn" };
     }
-    report(error);
+    logFailure(error);
     return null;
   }
 }

@@ -13,7 +13,7 @@ export interface ConnectionOptions {
   url: URL;
   apiKey: string;
   registration: Registration;
-  gitStatus: Pick<GitStatusWatcher, "read" | "on" | "off">;
+  gitStatus: GitStatusWatcher;
   /** How long the server has to confirm the registration, from the start of a connection attempt. */
   registrationTimeoutMs: number;
   retryDelayMs: number;
@@ -107,14 +107,14 @@ function sendGitStatusOnceRegistered(
       socket.removeEventListener("message", receive);
       onRegistered();
       sendStatus(gitStatus.read());
-      gitStatus.on("change", sendStatus);
+      gitStatus.events.on("change", sendStatus);
     }
   }
 
   socket.addEventListener("message", receive);
   return () => {
     socket.removeEventListener("message", receive);
-    gitStatus.off("change", sendStatus);
+    gitStatus.events.off("change", sendStatus);
   };
 }
 
