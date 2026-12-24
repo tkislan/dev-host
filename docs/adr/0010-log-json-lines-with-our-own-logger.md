@@ -35,3 +35,6 @@ The packages were tried in small programs on 2026-12-24, with Node 22.19.0 and 2
 - Redirecting stderr doesn't separate the errors. Filter by `level` instead.
 - A field that can't be written as JSON, such as an object that contains itself, costs the line all its extra fields.
   The message is still logged.
+- When nobody reads the log and about 1 MB of it waits in the host's memory, the host drops new lines. It logs how many
+  before the next line it writes. Holding them all would fill its memory, and waiting for the reader would stop every
+  session.

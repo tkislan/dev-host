@@ -3,15 +3,24 @@ import type { ILogger, LogFields } from "./types.ts";
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-/** Takes a whole line, its newline included. */
+// Node keeps what a reader hasn't taken in memory, without a limit of its own.
+const MAX_WAITING_CHARACTERS = 1_000_000;
+
 export interface ILogOutput {
+  /** How many characters wait in memory to be written. */
+  readonly writableLength: number;
+  /** Takes a whole line, its newline included. */
   write(line: string): void;
 }
 
-/** Writes each message as one line of JSON to `output`, and drops those below `minimum`. */
+/**
+ * Writes each message as one line of JSON to `output`, and drops those below `minimum`. Also drops lines while too many
+ * characters wait in `output`, and logs how many lines it dropped before the next one it writes.
+ */
 export class JsonLogger implements ILogger {
   readonly #minimum: LogLevel;
   readonly #output: ILogOutput;
+  #dropped = 0;
 
   constructor(minimum: LogLevel, output: ILogOutput) {
     this.#minimum = minimum;
@@ -38,6 +47,19 @@ export class JsonLogger implements ILogger {
     if (LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(this.#minimum)) {
       return;
     }
+    if (this.#output.writableLength > MAX_WAITING_CHARACTERS) {
+      this.#dropped += 1;
+      return;
+    }
+    if (this.#dropped > 0) {
+      const dropped = this.#dropped;
+      this.#dropped = 0;
+      this.#writeLine("error", "Dropped log lines that nobody was reading", { dropped });
+    }
+    this.#writeLine(level, message, fields);
+  }
+
+  #writeLine(level: LogLevel, message: string, fields?: LogFields): void {
     const line = { time: new Date().toISOString(), level, message };
     this.#output.write(`${toJson({ ...line, ...fields, ...line }) ?? toJson(line)}\n`);
   }

@@ -81,8 +81,10 @@ ahead of it.
 - Every session runs on the main thread, beside the connection to the app
   ([0005](docs/adr/0005-run-sessions-through-the-pi-sdk.md)). Never block it: CPU work in one place stalls every
   session and the connection.
-- Handle every socket `error` event and every promise rejection. An unhandled one ends the host, and every
-  session in it.
+- Handle the failures to expect, such as a lost connection or an unreadable repository, where they happen. That includes
+  every socket's `error` event: an unhandled one ends the host, and every session in it.
+- Exit early on any other failure, and when a service fails to start or end: the host ends with exit code 1. Don't catch
+  such an error or rejection only to log it and go on. A host that is down is better than one that runs on half broken.
 - Add WebSocket handlers with `addEventListener`, not `ws.onmessage =`: the linter finds an unhandled promise
   only in the first form.
 - Keep the API key out of `process.env`. Sessions share the host's environment, and Pi's `bash` tool passes it to

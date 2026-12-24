@@ -22,6 +22,8 @@ An [Inversify](https://inversify.io) container creates the services, without dec
   created when the app's `registered` arrives and end with that connection. They get a channel to the app and don't
   check whether it is ready. The connection only starts and ends them as a group.
 - Sessions don't belong to a registration, because they keep running while the host is disconnected.
+- A service that fails to start ends the host: `startServices` logs the error and exits with code 1, whoever called it.
+  One that fails to end does so too, as an error that nobody handles.
 
 ## Alternatives
 
@@ -40,8 +42,18 @@ For the services that need a registration:
 - **Host services that wait for `registered` themselves.** Each would need code to start, stop and start again with the
   connection, which is what tied the git status to it before.
 
+When a service fails to start:
+
+- **Ending the services that already run, and registering again.** It was built and tested, together with the same for a
+  service that fails to end. Each kind of failure needs its own path, each path can leave something half broken, and a
+  lasting error would make the host reconnect every 5 seconds without end.
+- **Throwing the error to the caller.** A caller that answers a request from the app would catch it and go on, with some
+  of the services running.
+
 ## Consequences
 
+- One service that fails ends every session of the host. Recovering from some failures can be added when there is a
+  reason to.
 - The typecheck doesn't see a wrong or missing symbol. The tests that start the real program have to prove the wiring.
 - A registered service keeps nothing across a reconnect. The git status is read again from the start each time, which
   took less than a millisecond.

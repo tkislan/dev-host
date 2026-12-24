@@ -52,9 +52,35 @@ await test("still writes the message when a field can't be written as JSON", () 
   assert.equal(output, `{"time":"${TIME}","level":"info","message":"a"}\n`);
 });
 
-function capture(minimum: LogLevel, log: (logger: ILogger) => void): string {
+await test("drops lines while more than a million characters wait to be written, and then logs how many", () => {
+  const output = capture("error", (logger, target) => {
+    target.writableLength = 1_000_000;
+    logger.error("a");
+    target.writableLength = 1_000_001;
+    logger.error("b");
+    logger.info("c");
+    logger.error("d");
+    target.writableLength = 0;
+    logger.error("e");
+    logger.error("f");
+  });
+
+  assert.equal(
+    output,
+    `{"time":"${TIME}","level":"error","message":"a"}\n` +
+      `{"time":"${TIME}","level":"error","message":"Dropped log lines that nobody was reading","dropped":2}\n` +
+      `{"time":"${TIME}","level":"error","message":"e"}\n` +
+      `{"time":"${TIME}","level":"error","message":"f"}\n`,
+  );
+});
+
+function capture(
+  minimum: LogLevel,
+  log: (logger: ILogger, output: { writableLength: number }) => void,
+): string {
   const write = mock.fn<ILogOutput["write"]>();
-  log(new JsonLogger(minimum, { write }));
+  const output = { write, writableLength: 0 };
+  log(new JsonLogger(minimum, output), output);
   return write.mock.calls
     .map((call) => call.arguments[0].replace(ISO_TIME_REGEX, `{"time":"${TIME}"`))
     .join("");
