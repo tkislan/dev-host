@@ -1,4 +1,5 @@
 import { Repository } from "@napi-rs/simple-git";
+import { Container, ContainerModule } from "inversify";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,13 +10,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
-import { afterEach, beforeEach, test, type TestContext } from "node:test";
+import { afterEach, beforeEach, mock, test, type TestContext } from "node:test";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import { startServices, type IRunningServices } from "../src/common/start-services.ts";
-import { IHostService, type ILogger } from "../src/common/types.ts";
+import { IHostService, ILogger } from "../src/common/types.ts";
+import { createConnectionModule } from "../src/connection/service-registry.ts";
+import {
+  IAppChannel,
+  IConnectionOptions,
+  IRegisteredService,
+  IRegisteredServicesFactory,
+} from "../src/connection/types.ts";
 import { createContainer } from "../src/container.ts";
-import { GitStatusReporter } from "../src/git/git-status-reporter.ts";
-import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
+import type { GitStatus, HostNotification } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
@@ -35,6 +42,8 @@ const PONG = 0xa;
 const REGISTERED = JSON.stringify({ jsonrpc: "2.0", method: "registered" });
 const REGISTRATION = { name: "build-box", hostname: "ip-10-0-0-1" };
 const REGISTER = { jsonrpc: "2.0", method: "register", params: REGISTRATION };
+
+const SENT_AT_START = gitStatusMessage({ head: "unborn" });
 
 const TIMEOUT = { timeout: 10_000 };
 
@@ -70,11 +79,9 @@ await test(
     const logger = fakeLogger();
     const handshakes = t.mock.fn();
     server.on("upgrade", handshakes);
-    const endings = t.mock.method(GitStatusReporter.prototype, "dispose");
-    const directory = temporaryDirectory(t);
-    Repository.init(directory);
+    const { create, dispose, registeredModule } = fakeRegisteredService();
     const registrationTimeoutMs = 500;
-    const services = startInProcess(logger, directory, registrationTimeoutMs);
+    const services = startConnection(logger, registeredModule, registrationTimeoutMs);
     t.after(() => services.dispose());
 
     const refused = await nextHandshake();
@@ -98,35 +105,33 @@ await test(
     sendFrame(third.socket, TEXT, JSON.stringify({ method: "registered" }));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 0);
+    assert.equal(create.mock.callCount(), 0);
 
-    assert.deepEqual(await confirmRegistration(third.socket), gitStatusMessage({ head: "unborn" }));
+    assert.deepEqual(await confirmRegistration(third.socket), SENT_AT_START);
     assert.deepEqual(logger.info.mock.calls[0]?.arguments, ["Connected as build-box"]);
     await delay(registrationTimeoutMs + 100);
 
     sendFrame(third.socket, TEXT, REGISTERED);
     await assertNothingSent(third.socket);
-    rmSync(join(directory, ".git"), { recursive: true });
+    create.mock.calls[0]?.arguments[0].send(gitStatusMessage(null));
     assert.deepEqual(await receiveMessage(third.socket), gitStatusMessage(null));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 1);
 
-    assert.equal(endings.mock.callCount(), 0);
+    assert.equal(dispose.mock.callCount(), 0);
     third.socket.destroy();
     const fourth = await nextHandshake();
-    assert.equal(endings.mock.callCount(), 1);
-    Repository.init(directory);
+    assert.equal(dispose.mock.callCount(), 1);
     accept(fourth);
     assert.deepEqual(await receiveMessage(fourth.socket), REGISTER);
-    assert.deepEqual(
-      await confirmRegistration(fourth.socket),
-      gitStatusMessage({ head: "unborn" }),
-    );
+    assert.deepEqual(await confirmRegistration(fourth.socket), SENT_AT_START);
 
     const disposed = Promise.withResolvers<void>();
     logger.error.mock.mockImplementationOnce(() => disposed.resolve(services.dispose()));
     fourth.socket.destroy();
     await disposed.promise;
-    assert.equal(endings.mock.callCount(), 2);
+    assert.equal(create.mock.callCount(), 2);
+    assert.equal(dispose.mock.callCount(), 2);
   },
 );
 
@@ -135,7 +140,8 @@ await test(
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
-    const services = startInProcess(logger, temporaryDirectory(t), 500);
+    const { registeredModule } = fakeRegisteredService();
+    const services = startConnection(logger, registeredModule, 500);
     t.after(() => services.dispose());
 
     await nextHandshake();
@@ -160,11 +166,12 @@ await test(
 
 await test("waits for the registered services to end when the host stops", TIMEOUT, async (t) => {
   let ended = false;
-  t.mock.method(GitStatusReporter.prototype, "dispose", async () => {
+  const { dispose, registeredModule } = fakeRegisteredService();
+  dispose.mock.mockImplementation(async () => {
     await nextTurn();
     ended = true;
   });
-  const services = startInProcess(fakeLogger(), temporaryDirectory(t), 10_000);
+  const services = startConnection(fakeLogger(), registeredModule, 10_000);
   t.after(() => services.dispose());
   const handshake = await nextHandshake();
   accept(handshake);
@@ -177,6 +184,20 @@ await test("waits for the registered services to end when the host stops", TIMEO
   await stopped;
 
   assert.equal(ended, true);
+});
+
+await test("reports the git status to the app on the connection of each registration", async (t) => {
+  const container = createContainer({
+    logger: fakeLogger(),
+    gitStatus: { directory: temporaryDirectory(t) },
+    connection: connectionOptions(10_000),
+  });
+  const registeredServices = container.get<IRegisteredServicesFactory>(IRegisteredServicesFactory);
+
+  for (const send of [mock.fn<IAppChannel["send"]>(), mock.fn<IAppChannel["send"]>()]) {
+    await registeredServices.create({ send }).dispose();
+    assert.deepEqual(send.mock.calls[0]?.arguments, [gitStatusMessage(null)]);
+  }
 });
 
 await test(
@@ -251,26 +272,43 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   return { host, socket: handshake.socket };
 }
 
-function startInProcess(
+function fakeRegisteredService() {
+  const dispose = mock.fn<IRegisteredService["dispose"]>();
+  const create = mock.fn((app: IAppChannel): IRegisteredService => ({
+    activate: () => app.send(SENT_AT_START),
+    dispose,
+  }));
+  const registeredModule = new ContainerModule(({ bind }) => {
+    bind<IRegisteredService>(IRegisteredService).toResolvedValue(create, [IAppChannel]);
+  });
+  return { create, dispose, registeredModule };
+}
+
+function startConnection(
   logger: ILogger,
-  directory: string,
+  registeredModule: ContainerModule,
   registrationTimeoutMs: number,
 ): IRunningServices {
-  const container = createContainer({
-    logger,
-    gitStatus: { directory },
-    connection: {
-      url: new URL(url),
-      apiKey: "key-1",
-      registration: REGISTRATION,
-      registrationTimeoutMs,
-      retryDelayMs: 10,
-    },
-  });
+  const container = new Container({ defaultScope: "Singleton" });
+  container.bind<ILogger>(ILogger).toConstantValue(logger);
+  container
+    .bind<IConnectionOptions>(IConnectionOptions)
+    .toConstantValue(connectionOptions(registrationTimeoutMs));
+  container.load(createConnectionModule(container, [registeredModule]));
   return startServices(container, IHostService);
 }
 
-function gitStatusMessage(status: GitStatus | null): unknown {
+function connectionOptions(registrationTimeoutMs: number): IConnectionOptions {
+  return {
+    url: new URL(url),
+    apiKey: "key-1",
+    registration: REGISTRATION,
+    registrationTimeoutMs,
+    retryDelayMs: 10,
+  };
+}
+
+function gitStatusMessage(status: GitStatus | null): HostNotification {
   return { jsonrpc: "2.0", method: "gitStatus", params: { status } };
 }
 

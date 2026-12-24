@@ -3,12 +3,19 @@ import type { ILogger, LogFields } from "./types.ts";
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-/** Writes each message as one line of JSON to stdout, and drops those below `minimum`. */
+/** Takes a whole line, its newline included. */
+export interface ILogOutput {
+  write(line: string): void;
+}
+
+/** Writes each message as one line of JSON to `output`, and drops those below `minimum`. */
 export class JsonLogger implements ILogger {
   readonly #minimum: LogLevel;
+  readonly #output: ILogOutput;
 
-  constructor(minimum: LogLevel) {
+  constructor(minimum: LogLevel, output: ILogOutput) {
     this.#minimum = minimum;
+    this.#output = output;
   }
 
   debug(message: string, fields?: LogFields): void {
@@ -32,7 +39,7 @@ export class JsonLogger implements ILogger {
       return;
     }
     const line = { time: new Date().toISOString(), level, message };
-    process.stdout.write(`${toJson({ ...line, ...fields, ...line }) ?? toJson(line)}\n`);
+    this.#output.write(`${toJson({ ...line, ...fields, ...line }) ?? toJson(line)}\n`);
   }
 }
 

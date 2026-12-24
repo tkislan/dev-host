@@ -17,7 +17,9 @@ let settings: Settings;
 try {
   settings = readSettings(process.env, machine);
 } catch (error) {
-  new JsonLogger("error").error(error instanceof Error ? error.message : String(error));
+  new JsonLogger("error", process.stdout).error(
+    error instanceof Error ? error.message : String(error),
+  );
   process.exit(1);
 }
 
@@ -27,7 +29,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const container = createContainer({
-  logger: new JsonLogger(settings.logLevel),
+  logger: new JsonLogger(settings.logLevel, process.stdout),
   gitStatus: { directory: process.cwd() },
   connection: {
     url: settings.url,

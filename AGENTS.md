@@ -112,6 +112,8 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 - A constructor has no side effects. Start the work in `activate()`, and end everything it started in `dispose()`.
 - Set `defaultScope: "Singleton"` on every container. A child container doesn't inherit it.
 - Log only through the injected `ILogger`.
+- In a test, pass fakes to the constructor, or bind them in a container that loads the module under test. Don't patch
+  another service's class.
 
 ## Constraints
 

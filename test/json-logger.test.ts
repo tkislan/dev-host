@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
-import { JsonLogger, type LogLevel } from "../src/common/json-logger.ts";
+import { mock, test } from "node:test";
+import { JsonLogger, type ILogOutput, type LogLevel } from "../src/common/json-logger.ts";
 import type { ILogger } from "../src/common/types.ts";
 
-const TIME = "2026-12-24T12:00:00.000Z";
+const TIME = "TIME";
+const ISO_TIME_REGEX = /^\{"time":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/;
 
-await test("writes one line of JSON for each message from the minimum level up", (t) => {
-  const output = capture(t, "info", (logger) => {
+await test("writes one line of JSON for each message from the minimum level up", () => {
+  const output = capture("info", (logger) => {
     logger.debug("a");
     logger.info("b");
     logger.warn("line 1\nline 2 {x} %s", { sessionId: "s-1" });
@@ -21,11 +22,11 @@ await test("writes one line of JSON for each message from the minimum level up",
   );
 });
 
-await test("keeps the time, level and message, and what an error in a field says", (t) => {
+await test("keeps the time, level and message, and what an error in a field says", () => {
   const cause = new Error("no such file");
   const error = new Error("can't start", { cause });
 
-  const output = capture(t, "info", (logger) => {
+  const output = capture("info", (logger) => {
     logger.info("a", { time: "x", level: "x", message: "x", failure: error });
   });
 
@@ -42,20 +43,19 @@ await test("keeps the time, level and message, and what an error in a field says
   });
 });
 
-await test("still writes the message when a field can't be written as JSON", (t) => {
+await test("still writes the message when a field can't be written as JSON", () => {
   const circular: Record<string, unknown> = {};
   circular.self = circular;
 
-  const output = capture(t, "info", (logger) => logger.info("a", { circular }));
+  const output = capture("info", (logger) => logger.info("a", { circular }));
 
   assert.equal(output, `{"time":"${TIME}","level":"info","message":"a"}\n`);
 });
 
-/** Synchronous, because the test runner reports through the same stdout. */
-function capture(t: TestContext, minimum: LogLevel, log: (logger: ILogger) => void): string {
-  t.mock.method(Date.prototype, "toISOString", () => TIME);
-  const write = t.mock.method(process.stdout, "write", () => true);
-  log(new JsonLogger(minimum));
-  write.mock.restore();
-  return write.mock.calls.map((call) => call.arguments[0]).join("");
+function capture(minimum: LogLevel, log: (logger: ILogger) => void): string {
+  const write = mock.fn<ILogOutput["write"]>();
+  log(new JsonLogger(minimum, { write }));
+  return write.mock.calls
+    .map((call) => call.arguments[0].replace(ISO_TIME_REGEX, `{"time":"${TIME}"`))
+    .join("");
 }
