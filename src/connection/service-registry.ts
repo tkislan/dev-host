@@ -1,13 +1,24 @@
-import { ContainerModule } from "inversify";
+import { ContainerModule, type Container } from "inversify";
 import { IHostService, ILogger } from "../common/types.ts";
-import { IGitStatusWatcher } from "../git/types.ts";
 import { AppConnection } from "./app-connection.ts";
-import { IConnectionOptions } from "./types.ts";
+import { RegisteredServicesFactory } from "./registered-services-factory.ts";
+import { IConnectionOptions, IRegisteredServicesFactory } from "./types.ts";
 
-export const connectionModule = new ContainerModule(({ bind }) => {
-  bind<IHostService>(IHostService).toResolvedValue(
-    (options: IConnectionOptions, gitStatus: IGitStatusWatcher, logger: ILogger) =>
-      new AppConnection(options, gitStatus, logger),
-    [IConnectionOptions, IGitStatusWatcher, ILogger],
-  );
-});
+export function createConnectionModule(
+  host: Container,
+  registeredServiceModules: readonly ContainerModule[],
+): ContainerModule {
+  return new ContainerModule(({ bind }) => {
+    bind<IRegisteredServicesFactory>(IRegisteredServicesFactory).toResolvedValue(
+      () => new RegisteredServicesFactory(host, registeredServiceModules),
+    );
+    bind<IHostService>(IHostService).toResolvedValue(
+      (
+        options: IConnectionOptions,
+        registeredServices: IRegisteredServicesFactory,
+        logger: ILogger,
+      ) => new AppConnection(options, registeredServices, logger),
+      [IConnectionOptions, IRegisteredServicesFactory, ILogger],
+    );
+  });
+}

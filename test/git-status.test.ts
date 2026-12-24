@@ -1,12 +1,13 @@
 import { Repository, Signature } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach, mock, test, type Mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { GitStatusWatcher } from "../src/git/git-status-watcher.ts";
+import type { IAppChannel } from "../src/connection/types.ts";
+import { GitStatusReporter } from "../src/git/git-status-reporter.ts";
 import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
@@ -27,44 +28,41 @@ const GIT_ENVIRONMENT = {
 let root: string;
 let checkout: string;
 let logger: ReturnType<typeof fakeLogger>;
-let watcher: GitStatusWatcher;
+let send: Mock<IAppChannel["send"]>;
+let reporter: GitStatusReporter;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "dev-host-git-"));
   checkout = join(root, "checkout");
   git(root, "init", "--quiet", "--initial-branch=main", checkout);
   logger = fakeLogger();
-  watcher = new GitStatusWatcher({ directory: checkout }, logger);
+  send = mock.fn<IAppChannel["send"]>();
+  reporter = new GitStatusReporter({ directory: checkout }, { send }, logger);
 });
 
 afterEach(() => {
-  watcher.dispose();
+  reporter.dispose();
   rmSync(root, { recursive: true });
 });
 
 await test(
-  "announces each new commit, branch, detached HEAD and deleted checkout, and logs what fails",
+  "sends the status at the start and after each new commit, branch, detached HEAD and deleted checkout, and logs what fails",
   TIMEOUT,
   async (t) => {
-    watcher.activate();
-    const changes = t.mock.fn();
-    watcher.events.on("change", changes);
-    assert.deepEqual(watcher.read(), { head: "unborn" });
+    reporter.activate();
+    assert.deepEqual(lastSent(), { head: "unborn" });
 
-    let status = await announced(watcher, "the first commit", () => commit(checkout));
+    let status = await sentAfter("the first commit", () => commit(checkout));
     assert.deepEqual(status, { head: "branch", branch: "main", commit: headOf(checkout) });
 
-    status = await announced(watcher, "the second commit", () => commit(checkout));
+    status = await sentAfter("the second commit", () => commit(checkout));
     const second = headOf(checkout);
     assert.deepEqual(status, { head: "branch", branch: "main", commit: second });
 
-    status = await announced(watcher, "a new branch", () => {
+    status = await sentAfter("a new branch", () => {
       git(checkout, "switch", "--quiet", "--create", "a/b");
     });
     assert.deepEqual(status, { head: "branch", branch: "a/b", commit: second });
-
-    commit(checkout);
-    assert.deepEqual(watcher.read(), { head: "branch", branch: "a/b", commit: headOf(checkout) });
 
     // `git gc` deletes and recreates the branch's folder, and `git pack-refs` leaves it deleted.
     const reads = t.mock.method(Repository.prototype, "head");
@@ -73,24 +71,24 @@ await test(
       git(checkout, ...cleanup);
       await until(() => reads.mock.callCount() >= 2, `a read after git ${cleanup[0]}`);
 
-      status = await announced(watcher, `a commit after git ${cleanup[0]}`, () => {
+      status = await sentAfter(`a commit after git ${cleanup[0]}`, () => {
         commitWithLibrary(checkout);
       });
       assert.deepEqual(status, { head: "branch", branch: "a/b", commit: headOf(checkout) });
     }
 
-    status = await announced(watcher, "detaching HEAD", () => {
+    status = await sentAfter("detaching HEAD", () => {
       git(checkout, "switch", "--quiet", "--detach");
     });
     assert.deepEqual(status, { head: "detached", commit: headOf(checkout) });
 
-    status = await announced(watcher, "deleting the checkout", () => {
+    status = await sentAfter("deleting the checkout", () => {
       rmSync(checkout, { recursive: true });
     });
     assert.equal(status, null);
     assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /NotFound/);
     assert.match(logger.error.mock.calls[1]?.arguments[0] ?? "", /ENOENT/);
-    assert.equal(changes.mock.callCount(), 7);
+    assert.equal(send.mock.callCount(), 8);
   },
 );
 
@@ -101,15 +99,15 @@ await test(
     commit(checkout);
     const worktree = join(root, "worktree");
     git(checkout, "worktree", "add", "--quiet", "-b", "c/d", worktree);
-    watcher = new GitStatusWatcher({ directory: worktree }, logger);
-    watcher.activate();
+    reporter = new GitStatusReporter({ directory: worktree }, { send }, logger);
+    reporter.activate();
 
-    let status = await announced(watcher, "a commit in the worktree", () => {
+    let status = await sentAfter("a commit in the worktree", () => {
       commitWithLibrary(worktree);
     });
     assert.deepEqual(status, { head: "branch", branch: "c/d", commit: headOf(worktree) });
 
-    status = await announced(watcher, "detaching the worktree's HEAD", () => {
+    status = await sentAfter("detaching the worktree's HEAD", () => {
       git(worktree, "switch", "--quiet", "--detach");
     });
     assert.deepEqual(status, { head: "detached", commit: headOf(worktree) });
@@ -117,42 +115,50 @@ await test(
 );
 
 await test(
-  "announces the commits of a new branch whose folder another branch already made",
+  "sends the commits of a new branch whose folder another branch already made",
   TIMEOUT,
   async () => {
     commit(checkout);
     git(checkout, "branch", "docs/old");
     git(checkout, "switch", "--quiet", "--orphan", "docs/new");
-    watcher.activate();
-    assert.deepEqual(watcher.read(), { head: "unborn" });
+    reporter.activate();
+    assert.deepEqual(lastSent(), { head: "unborn" });
 
-    let status = await announced(watcher, "the first commit", () => commit(checkout));
+    let status = await sentAfter("the first commit", () => commit(checkout));
     assert.deepEqual(status, { head: "branch", branch: "docs/new", commit: headOf(checkout) });
 
-    status = await announced(watcher, "the second commit", () => commit(checkout));
+    status = await sentAfter("the second commit", () => commit(checkout));
     assert.deepEqual(status, { head: "branch", branch: "docs/new", commit: headOf(checkout) });
   },
 );
 
-await test("reports no status for a repository that the library refuses to open", TIMEOUT, () => {
+await test("sends no status for a repository that the library refuses to open", TIMEOUT, () => {
   git(checkout, "config", "core.repositoryformatversion", "1");
   git(checkout, "config", "extensions.refStorage", "reftable");
 
-  watcher.activate();
+  reporter.activate();
 
-  assert.equal(watcher.read(), null);
+  assert.equal(lastSent(), null);
   assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /extensions\.refstorage/);
+});
+
+await test("sends no status at the start when HEAD is damaged", TIMEOUT, () => {
+  writeFileSync(join(checkout, ".git", "HEAD"), "damaged");
+
+  reporter.activate();
+
+  assert.equal(lastSent(), null);
 });
 
 await test(
   "ends its watches and a change that is still settling when disposed",
   TIMEOUT,
   async () => {
-    watcher.activate();
+    reporter.activate();
     commit(checkout);
     await until(() => countActive("Timeout") > 0, "the commit to start settling");
 
-    watcher.dispose();
+    reporter.dispose();
 
     assert.equal(countActive("Timeout"), 0);
     await until(() => countActive("FSEventWrap") === 0, "the file watches to end");
@@ -189,22 +195,17 @@ function headOf(directory: string): string {
   return git(directory, "rev-parse", "HEAD");
 }
 
-async function announced(
-  watcher: GitStatusWatcher,
-  what: string,
-  change: () => void,
-): Promise<GitStatus | null> {
-  const next = Promise.withResolvers<GitStatus | null>();
-  const timeout = setTimeout(() => {
-    next.reject(new Error(`No status was announced after ${what}`));
-  }, WAIT_MS);
-  watcher.events.once("change", next.resolve);
+async function sentAfter(what: string, change: () => void): Promise<GitStatus | null> {
+  const before = send.mock.callCount();
   change();
-  try {
-    return await next.promise;
-  } finally {
-    clearTimeout(timeout);
-  }
+  await until(() => send.mock.callCount() > before, `a status after ${what}`);
+  return lastSent();
+}
+
+function lastSent(): GitStatus | null {
+  const message = send.mock.calls.at(-1)?.arguments[0];
+  assert(message?.method === "gitStatus");
+  return message.params.status;
 }
 
 async function until(condition: () => boolean, what: string): Promise<void> {

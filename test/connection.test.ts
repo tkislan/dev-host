@@ -2,7 +2,7 @@ import { Repository } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { EventEmitter, once } from "node:events";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -10,10 +10,11 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
-import { AppConnection } from "../src/connection/app-connection.ts";
-import type { IConnectionOptions } from "../src/connection/types.ts";
-import type { IGitStatusWatcher } from "../src/git/types.ts";
+import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
+import { startServices, type IRunningServices } from "../src/common/start-services.ts";
+import { IHostService, type ILogger } from "../src/common/types.ts";
+import { createContainer } from "../src/container.ts";
+import { GitStatusReporter } from "../src/git/git-status-reporter.ts";
 import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
@@ -42,17 +43,6 @@ interface Handshake {
   socket: Duplex;
 }
 
-class StubWatcher implements IGitStatusWatcher {
-  events = new EventEmitter<{ change: [GitStatus | null] }>();
-  status: GitStatus | null = { head: "branch", branch: "main", commit: "1".repeat(40) };
-  read = () => this.status;
-
-  change(status: GitStatus | null): void {
-    this.status = status;
-    this.events.emit("change", status);
-  }
-}
-
 let server: Server;
 let url: string;
 const sockets = new Set<Duplex>();
@@ -74,22 +64,19 @@ afterEach(() => {
 });
 
 await test(
-  "sends the git status once registered, and registers again after a refusal and a close",
+  "runs new services for each registration, and registers again after a refusal and a close",
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
     const handshakes = t.mock.fn();
     server.on("upgrade", handshakes);
-    const gitStatus = new StubWatcher();
+    const endings = t.mock.method(GitStatusReporter.prototype, "dispose");
+    const directory = temporaryDirectory(t);
+    Repository.init(directory);
     const registrationTimeoutMs = 500;
-    const connection = new AppConnection(
-      { ...connectionOptions(), registrationTimeoutMs },
-      gitStatus,
-      logger,
-    );
-    t.after(() => connection.dispose());
+    const services = startInProcess(logger, directory, registrationTimeoutMs);
+    t.after(() => services.dispose());
 
-    connection.activate();
     const refused = await nextHandshake();
     refused.socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
 
@@ -107,27 +94,27 @@ await test(
     assert.equal(handshakes.mock.callCount(), 3);
     assert.match(logger.error.mock.calls[1]?.arguments[0] ?? "", /name is taken/);
 
-    gitStatus.change({ head: "detached", commit: "2".repeat(40) });
     sendFrame(third.socket, TEXT, "not JSON");
     sendFrame(third.socket, TEXT, JSON.stringify({ method: "registered" }));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 0);
 
-    assert.deepEqual(await confirmRegistration(third.socket), gitStatusMessage(gitStatus.status));
+    assert.deepEqual(await confirmRegistration(third.socket), gitStatusMessage({ head: "unborn" }));
     assert.deepEqual(logger.info.mock.calls[0]?.arguments, ["Connected as build-box"]);
     await delay(registrationTimeoutMs + 100);
 
     sendFrame(third.socket, TEXT, REGISTERED);
     await assertNothingSent(third.socket);
-    gitStatus.change(null);
+    rmSync(join(directory, ".git"), { recursive: true });
     assert.deepEqual(await receiveMessage(third.socket), gitStatusMessage(null));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 1);
 
+    assert.equal(endings.mock.callCount(), 0);
     third.socket.destroy();
     const fourth = await nextHandshake();
-    assert.equal(gitStatus.events.listenerCount("change"), 0);
-    gitStatus.change({ head: "unborn" });
+    assert.equal(endings.mock.callCount(), 1);
+    Repository.init(directory);
     accept(fourth);
     assert.deepEqual(await receiveMessage(fourth.socket), REGISTER);
     assert.deepEqual(
@@ -136,9 +123,10 @@ await test(
     );
 
     const disposed = Promise.withResolvers<void>();
-    logger.error.mock.mockImplementationOnce(() => disposed.resolve(connection.dispose()));
+    logger.error.mock.mockImplementationOnce(() => disposed.resolve(services.dispose()));
     fourth.socket.destroy();
     await disposed.promise;
+    assert.equal(endings.mock.callCount(), 2);
   },
 );
 
@@ -147,14 +135,9 @@ await test(
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
-    const connection = new AppConnection(
-      { ...connectionOptions(), registrationTimeoutMs: 500 },
-      new StubWatcher(),
-      logger,
-    );
-    t.after(() => connection.dispose());
+    const services = startInProcess(logger, temporaryDirectory(t), 500);
+    t.after(() => services.dispose());
 
-    connection.activate();
     await nextHandshake();
     const unconfirmed = await nextHandshake();
     accept(unconfirmed);
@@ -171,9 +154,30 @@ await test(
       /didn't confirm the registration within 0\.5 seconds/,
     );
 
-    await connection.dispose();
+    await services.dispose();
   },
 );
+
+await test("waits for the registered services to end when the host stops", TIMEOUT, async (t) => {
+  let ended = false;
+  t.mock.method(GitStatusReporter.prototype, "dispose", async () => {
+    await nextTurn();
+    ended = true;
+  });
+  const services = startInProcess(fakeLogger(), temporaryDirectory(t), 10_000);
+  t.after(() => services.dispose());
+  const handshake = await nextHandshake();
+  accept(handshake);
+  await receiveMessage(handshake.socket);
+  await confirmRegistration(handshake.socket);
+
+  const stopped = services.dispose();
+  assert.equal((await receiveFrame(handshake.socket)).opcode, CLOSE);
+  handshake.socket.end();
+  await stopped;
+
+  assert.equal(ended, true);
+});
 
 await test(
   "logs only from the level it is given, and exits with code 0 after SIGINT though the server never answers the close",
@@ -247,14 +251,23 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   return { host, socket: handshake.socket };
 }
 
-function connectionOptions(): IConnectionOptions {
-  return {
-    url: new URL(url),
-    apiKey: "key-1",
-    registration: REGISTRATION,
-    registrationTimeoutMs: 10_000,
-    retryDelayMs: 10,
-  };
+function startInProcess(
+  logger: ILogger,
+  directory: string,
+  registrationTimeoutMs: number,
+): IRunningServices {
+  const container = createContainer({
+    logger,
+    gitStatus: { directory },
+    connection: {
+      url: new URL(url),
+      apiKey: "key-1",
+      registration: REGISTRATION,
+      registrationTimeoutMs,
+      retryDelayMs: 10,
+    },
+  });
+  return startServices(container, IHostService);
 }
 
 function gitStatusMessage(status: GitStatus | null): unknown {

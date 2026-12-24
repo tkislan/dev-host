@@ -1,11 +1,11 @@
 import { Repository } from "@napi-rs/simple-git";
-import { EventEmitter } from "node:events";
 import { readFileSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { IHostService, ILogger } from "../common/types.ts";
+import type { ILogger } from "../common/types.ts";
+import type { IAppChannel, IRegisteredService } from "../connection/types.ts";
 import type { GitStatus } from "../protocol/host-notification.schema.d.ts";
-import type { IGitStatusOptions, IGitStatusWatcher } from "./types.ts";
+import type { IGitStatusOptions } from "./types.ts";
 
 const HEAD_BRANCH_REGEX = /^ref: refs\/heads\/(.+)/;
 // A read while a program is still changing the files can find the old commit, or none.
@@ -17,24 +17,26 @@ interface Checkout {
   sharedDirectory: string;
 }
 
-export class GitStatusWatcher implements IGitStatusWatcher, IHostService {
-  readonly events = new EventEmitter<{ change: [GitStatus | null] }>();
+/** Sends the git status when it starts and after each change. */
+export class GitStatusReporter implements IRegisteredService {
   readonly #directory: string;
+  readonly #app: IAppChannel;
   readonly #logger: ILogger;
-  #checkout: Checkout | undefined;
-  #status: GitStatus | null = null;
+  #sent: GitStatus | null | undefined;
   #headWatcher: FSWatcher | undefined;
   #branchWatcher: FSWatcher | undefined;
   #settling: NodeJS.Timeout | undefined;
 
-  constructor({ directory }: IGitStatusOptions, logger: ILogger) {
+  constructor({ directory }: IGitStatusOptions, app: IAppChannel, logger: ILogger) {
     this.#directory = directory;
+    this.#app = app;
     this.#logger = logger;
   }
 
   activate(): void {
     const repository = discover(this.#directory, this.#logFailure);
     if (repository === undefined) {
+      this.#send(null);
       return;
     }
 
@@ -42,7 +44,6 @@ export class GitStatusWatcher implements IGitStatusWatcher, IHostService {
     // Git keeps a linked worktree's own directory at `worktrees/<id>` in the shared one, which holds `refs`.
     const sharedDirectory = repository.isWorktree() ? resolve(gitDirectory, "../..") : gitDirectory;
     const checkout = { repository, gitDirectory, sharedDirectory };
-    this.#checkout = checkout;
     this.#headWatcher = this.#watchNearest(gitDirectory, sharedDirectory, (_event, filename) => {
       if (filename === "HEAD") {
         this.#settle(checkout);
@@ -57,11 +58,9 @@ export class GitStatusWatcher implements IGitStatusWatcher, IHostService {
     clearTimeout(this.#settling);
   }
 
-  read(): GitStatus | null {
-    if (this.#checkout !== undefined) {
-      this.#status = readStatus(this.#checkout.repository, this.#logFailure);
-    }
-    return this.#status;
+  #send(status: GitStatus | null): void {
+    this.#sent = status;
+    this.#app.send({ jsonrpc: "2.0", method: "gitStatus", params: { status } });
   }
 
   #watchNearest(
@@ -98,9 +97,8 @@ export class GitStatusWatcher implements IGitStatusWatcher, IHostService {
     this.#branchWatcher = this.#watchNearest(folder, sharedDirectory, () => this.#settle(checkout));
     // A change made before the watch started causes no event.
     const next = readStatus(repository, this.#logFailure);
-    if (!isDeepStrictEqual(next, this.#status)) {
-      this.#status = next;
-      this.events.emit("change", next);
+    if (!isDeepStrictEqual(next, this.#sent)) {
+      this.#send(next);
     }
   }
 

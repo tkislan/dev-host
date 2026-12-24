@@ -1,4 +1,5 @@
 import { Container, type ContainerModule } from "inversify";
+import { startServices } from "../common/start-services.ts";
 import { ISessionOptions, ISessionService, type ISession, type ISessionFactory } from "./types.ts";
 
 export class SessionFactory implements ISessionFactory {
@@ -15,15 +16,6 @@ export class SessionFactory implements ISessionFactory {
     const container = new Container({ parent: this.#host, defaultScope: "Singleton" });
     container.bind<ISessionOptions>(ISessionOptions).toConstantValue({ directory });
     container.load(...this.#modules);
-
-    const services = container.getAll<ISessionService>(ISessionService);
-    for (const service of services) {
-      service.activate();
-    }
-    return {
-      async dispose() {
-        await Promise.all(services.map(async (service) => service.dispose()));
-      },
-    };
+    return startServices(container, ISessionService);
   }
 }

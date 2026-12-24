@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
 import { JsonLogger } from "./common/json-logger.ts";
+import { startServices } from "./common/start-services.ts";
 import { IHostService } from "./common/types.ts";
 import { createContainer } from "./container.ts";
 import { readSettings, type Settings } from "./settings.ts";
@@ -25,7 +26,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => stop.resolve());
 }
 
-const services = createContainer({
+const container = createContainer({
   logger: new JsonLogger(settings.logLevel),
   gitStatus: { directory: process.cwd() },
   connection: {
@@ -35,11 +36,9 @@ const services = createContainer({
     registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
     retryDelayMs: RETRY_DELAY_MS,
   },
-}).getAll<IHostService>(IHostService);
-for (const service of services) {
-  service.activate();
-}
+});
+const services = startServices(container, IHostService);
 
 await stop.promise;
-await Promise.all(services.map(async (service) => service.dispose()));
+await services.dispose();
 process.exit(0);

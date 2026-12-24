@@ -1,6 +1,6 @@
 import { Container } from "inversify";
 import { ILogger } from "./common/types.ts";
-import { connectionModule } from "./connection/service-registry.ts";
+import { createConnectionModule } from "./connection/service-registry.ts";
 import { IConnectionOptions } from "./connection/types.ts";
 import { gitModule } from "./git/service-registry.ts";
 import { IGitStatusOptions } from "./git/types.ts";
@@ -12,12 +12,12 @@ export interface HostOptions {
   connection: IConnectionOptions;
 }
 
-/** Binds every service of the host. The caller activates and disposes those under `IHostService`. */
+/** The caller activates and disposes the services under `IHostService`. */
 export function createContainer({ logger, gitStatus, connection }: HostOptions): Container {
   const container = new Container({ defaultScope: "Singleton" });
   container.bind<ILogger>(ILogger).toConstantValue(logger);
   container.bind<IGitStatusOptions>(IGitStatusOptions).toConstantValue(gitStatus);
   container.bind<IConnectionOptions>(IConnectionOptions).toConstantValue(connection);
-  container.load(gitModule, connectionModule, createSessionModule(container));
+  container.load(createConnectionModule(container, [gitModule]), createSessionModule(container));
   return container;
 }

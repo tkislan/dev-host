@@ -1,26 +1,30 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { IRunningServices } from "../common/start-services.ts";
 import type { IHostService, ILogger } from "../common/types.ts";
-import type { IGitStatusWatcher } from "../git/types.ts";
-import type { GitStatus, HostNotification } from "../protocol/host-notification.schema.d.ts";
+import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type { IConnectionOptions } from "./types.ts";
+import type { IConnectionOptions, IRegisteredServicesFactory } from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
 /**
- * Keeps the host connected and registered, and sends its git status. `dispose()` finishes even if the server never
- * answers the close.
+ * Keeps the host connected and registered, and runs the services that need that. `dispose()` finishes even if the
+ * server never answers the close.
  */
 export class AppConnection implements IHostService {
   readonly #options: IConnectionOptions;
-  readonly #gitStatus: IGitStatusWatcher;
+  readonly #registeredServices: IRegisteredServicesFactory;
   readonly #logger: ILogger;
   readonly #stop = new AbortController();
   #stopped: Promise<void> | undefined;
 
-  constructor(options: IConnectionOptions, gitStatus: IGitStatusWatcher, logger: ILogger) {
+  constructor(
+    options: IConnectionOptions,
+    registeredServices: IRegisteredServicesFactory,
+    logger: ILogger,
+  ) {
     this.#options = options;
-    this.#gitStatus = gitStatus;
+    this.#registeredServices = registeredServices;
     this.#logger = logger;
   }
 
@@ -42,7 +46,7 @@ export class AppConnection implements IHostService {
       });
       const endReason = await registerAndWaitForEnd(socket, {
         ...this.#options,
-        gitStatus: this.#gitStatus,
+        registeredServices: this.#registeredServices,
         logger: this.#logger,
         signal,
       });
@@ -63,15 +67,16 @@ export class AppConnection implements IHostService {
 async function registerAndWaitForEnd(
   socket: WebSocket,
   options: Pick<IConnectionOptions, "registration" | "registrationTimeoutMs"> & {
-    gitStatus: IGitStatusWatcher;
+    registeredServices: IRegisteredServicesFactory;
     logger: ILogger;
     signal: AbortSignal;
   },
 ): Promise<string> {
-  const { registration, gitStatus, registrationTimeoutMs, logger, signal } = options;
+  const { registration, registeredServices, registrationTimeoutMs, logger, signal } = options;
   const ended = Promise.withResolvers<string>();
   let opened = false;
   let closeTimeout: NodeJS.Timeout | undefined;
+  let services: IRunningServices | undefined;
 
   function end(reason: string): void {
     ended.resolve(opened ? reason : "The server can't be reached, or it refused the API key");
@@ -89,11 +94,17 @@ async function registerAndWaitForEnd(
     );
     socket.close(1000);
   }, registrationTimeoutMs);
-  const stopSending = sendGitStatusOnceRegistered(socket, gitStatus, () => {
-    clearTimeout(registrationTimeout);
-    logger.info(`Connected as ${registration.name}`);
-  });
 
+  function receive({ data }: MessageEvent): void {
+    if (typeof data === "string" && parseServerNotification(data)?.method === "registered") {
+      socket.removeEventListener("message", receive);
+      clearTimeout(registrationTimeout);
+      logger.info(`Connected as ${registration.name}`);
+      services = registeredServices.create({ send: (message) => send(socket, message) });
+    }
+  }
+
+  socket.addEventListener("message", receive);
   socket.addEventListener("open", () => {
     opened = true;
     send(socket, { jsonrpc: "2.0", method: "register", params: registration });
@@ -106,35 +117,11 @@ async function registerAndWaitForEnd(
 
   const endReason = await ended.promise;
   signal.removeEventListener("abort", close);
-  stopSending();
+  socket.removeEventListener("message", receive);
   clearTimeout(registrationTimeout);
   clearTimeout(closeTimeout);
+  await services?.dispose();
   return endReason;
-}
-
-function sendGitStatusOnceRegistered(
-  socket: WebSocket,
-  gitStatus: IGitStatusWatcher,
-  onRegistered: () => void,
-): () => void {
-  function sendStatus(status: GitStatus | null): void {
-    send(socket, { jsonrpc: "2.0", method: "gitStatus", params: { status } });
-  }
-
-  function receive({ data }: MessageEvent): void {
-    if (typeof data === "string" && parseServerNotification(data)?.method === "registered") {
-      socket.removeEventListener("message", receive);
-      onRegistered();
-      sendStatus(gitStatus.read());
-      gitStatus.events.on("change", sendStatus);
-    }
-  }
-
-  socket.addEventListener("message", receive);
-  return () => {
-    socket.removeEventListener("message", receive);
-    gitStatus.events.off("change", sendStatus);
-  };
 }
 
 function send(socket: WebSocket, message: HostNotification): void {

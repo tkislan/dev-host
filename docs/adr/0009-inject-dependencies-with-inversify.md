@@ -18,6 +18,10 @@ An [Inversify](https://inversify.io) container creates the services, without dec
   its services with `toResolvedValue`, and `src/container.ts` loads the registries.
 - `activate()` starts a service and `dispose()` ends everything it started. Constructors have no side effects.
 - Each session gets a child container, with services of its own and access to the host's.
+- So does each registration with the app. Services that need it, such as the one that reports the git status, are
+  created when the app's `registered` arrives and end with that connection. They get a channel to the app and don't
+  check whether it is ready. The connection only starts and ends them as a group.
+- Sessions don't belong to a registration, because they keep running while the host is disconnected.
 
 ## Alternatives
 
@@ -29,7 +33,16 @@ An [Inversify](https://inversify.io) container creates the services, without dec
 - **Inversify with decorators**, as its documentation shows it. Node runs the source directly and can't erase
   decorators, so they would need a loader or a build, against [0002](0002-run-typescript-source-without-a-build.md).
 
+For the services that need a registration:
+
+- **Loading and unloading their modules in the host's container.** Host services could then get the channel of a
+  connection that may end at any time.
+- **Host services that wait for `registered` themselves.** Each would need code to start, stop and start again with the
+  connection, which is what tied the git status to it before.
+
 ## Consequences
 
 - The typecheck doesn't see a wrong or missing symbol. The tests that start the real program have to prove the wiring.
+- A registered service keeps nothing across a reconnect. The git status is read again from the start each time, which
+  took less than a millisecond.
 - The host installs 8 more packages, about 7 MB.
