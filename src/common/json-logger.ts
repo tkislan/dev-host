@@ -18,50 +18,50 @@ export interface ILogOutput {
  * characters wait in `output`, and logs how many lines it dropped before the next one it writes.
  */
 export class JsonLogger implements ILogger {
-  readonly #minimum: LogLevel;
-  readonly #output: ILogOutput;
-  #dropped = 0;
+  private readonly minimum: LogLevel;
+  private readonly output: ILogOutput;
+  private dropped = 0;
 
   constructor(minimum: LogLevel, output: ILogOutput) {
-    this.#minimum = minimum;
-    this.#output = output;
+    this.minimum = minimum;
+    this.output = output;
   }
 
   debug(message: string, fields?: LogFields): void {
-    this.#write("debug", message, fields);
+    this.write("debug", message, fields);
   }
 
   info(message: string, fields?: LogFields): void {
-    this.#write("info", message, fields);
+    this.write("info", message, fields);
   }
 
   warn(message: string, fields?: LogFields): void {
-    this.#write("warn", message, fields);
+    this.write("warn", message, fields);
   }
 
   error(message: string, fields?: LogFields): void {
-    this.#write("error", message, fields);
+    this.write("error", message, fields);
   }
 
-  #write(level: LogLevel, message: string, fields?: LogFields): void {
-    if (LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(this.#minimum)) {
+  private write(level: LogLevel, message: string, fields?: LogFields): void {
+    if (LOG_LEVELS.indexOf(level) < LOG_LEVELS.indexOf(this.minimum)) {
       return;
     }
-    if (this.#output.writableLength > MAX_WAITING_CHARACTERS) {
-      this.#dropped += 1;
+    if (this.output.writableLength > MAX_WAITING_CHARACTERS) {
+      this.dropped += 1;
       return;
     }
-    if (this.#dropped > 0) {
-      const dropped = this.#dropped;
-      this.#dropped = 0;
-      this.#writeLine("error", "Dropped log lines that nobody was reading", { dropped });
+    if (this.dropped > 0) {
+      const dropped = this.dropped;
+      this.dropped = 0;
+      this.writeLine("error", "Dropped log lines that nobody was reading", { dropped });
     }
-    this.#writeLine(level, message, fields);
+    this.writeLine(level, message, fields);
   }
 
-  #writeLine(level: LogLevel, message: string, fields?: LogFields): void {
+  private writeLine(level: LogLevel, message: string, fields?: LogFields): void {
     const line = { time: new Date().toISOString(), level, message };
-    this.#output.write(`${toJson({ ...line, ...fields, ...line }) ?? toJson(line)}\n`);
+    this.output.write(`${toJson({ ...line, ...fields, ...line }) ?? toJson(line)}\n`);
   }
 }
 

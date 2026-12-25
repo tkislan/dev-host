@@ -10,51 +10,51 @@ const CLOSE_TIMEOUT_MS = 2_000;
 /** Keeps the host connected and registered. `dispose()` finishes even if the server never answers the close. */
 export class AppConnection implements IAppConnection, IHostService {
   readonly events = new EventEmitter<{ registered: [] }>();
-  readonly #options: IConnectionOptions;
-  readonly #logger: ILogger;
-  readonly #stop = new AbortController();
-  #registeredSocket: WebSocket | undefined;
-  #stopped: Promise<void> | undefined;
+  private readonly options: IConnectionOptions;
+  private readonly logger: ILogger;
+  private readonly stop = new AbortController();
+  private registeredSocket: WebSocket | undefined;
+  private stopped: Promise<void> | undefined;
 
   constructor(options: IConnectionOptions, logger: ILogger) {
-    this.#options = options;
-    this.#logger = logger;
+    this.options = options;
+    this.logger = logger;
   }
 
   activate(): void {
-    this.#stopped = this.#keepConnected();
+    this.stopped = this.keepConnected();
   }
 
   async dispose(): Promise<void> {
-    this.#stop.abort();
-    await this.#stopped;
+    this.stop.abort();
+    await this.stopped;
   }
 
   send(message: HostNotification): void {
-    if (this.#registeredSocket !== undefined) {
-      send(this.#registeredSocket, message);
+    if (this.registeredSocket !== undefined) {
+      send(this.registeredSocket, message);
     }
   }
 
-  async #keepConnected(): Promise<void> {
-    const { url, apiKey, retryDelayMs } = this.#options;
-    const { signal } = this.#stop;
+  private async keepConnected(): Promise<void> {
+    const { url, apiKey, retryDelayMs } = this.options;
+    const { signal } = this.stop;
     while (!signal.aborted) {
       const socket = new WebSocket(new URL("/api/hosts/connect", url), {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       const endReason = await registerAndWaitForEnd(socket, {
-        ...this.#options,
-        logger: this.#logger,
+        ...this.options,
+        logger: this.logger,
         signal,
         onRegistered: () => {
-          this.#registeredSocket = socket;
+          this.registeredSocket = socket;
           this.events.emit("registered");
         },
       });
-      this.#registeredSocket = undefined;
+      this.registeredSocket = undefined;
       if (!signal.aborted) {
-        this.#logger.error(
+        this.logger.error(
           `${url.host}: ${endReason}. Trying again in ${retryDelayMs / 1_000} seconds.`,
         );
         await delay(retryDelayMs, undefined, { signal }).catch((error: unknown) => {

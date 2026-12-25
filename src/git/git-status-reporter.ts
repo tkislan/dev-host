@@ -19,23 +19,23 @@ interface Checkout {
 
 /** Sends the git status on each registration and after each change. */
 export class GitStatusReporter implements IHostService {
-  readonly #directory: string;
-  readonly #app: IAppConnection;
-  readonly #logger: ILogger;
-  #status: GitStatus | null = null;
-  #headWatcher: FSWatcher | undefined;
-  #branchWatcher: FSWatcher | undefined;
-  #settling: NodeJS.Timeout | undefined;
+  private readonly directory: string;
+  private readonly app: IAppConnection;
+  private readonly logger: ILogger;
+  private status: GitStatus | null = null;
+  private headWatcher: FSWatcher | undefined;
+  private branchWatcher: FSWatcher | undefined;
+  private settling: NodeJS.Timeout | undefined;
 
   constructor({ directory }: IGitStatusOptions, app: IAppConnection, logger: ILogger) {
-    this.#directory = directory;
-    this.#app = app;
-    this.#logger = logger;
+    this.directory = directory;
+    this.app = app;
+    this.logger = logger;
   }
 
   activate(): void {
-    this.#app.events.on("registered", this.#send);
-    const repository = discover(this.#directory, this.#logFailure);
+    this.app.events.on("registered", this.send);
+    const repository = discover(this.directory, this.logFailure);
     if (repository === undefined) {
       return;
     }
@@ -44,73 +44,73 @@ export class GitStatusReporter implements IHostService {
     // Git keeps a linked worktree's own directory at `worktrees/<id>` in the shared one, which holds `refs`.
     const sharedDirectory = repository.isWorktree() ? resolve(gitDirectory, "../..") : gitDirectory;
     const checkout = { repository, gitDirectory, sharedDirectory };
-    this.#headWatcher = this.#watchNearest(gitDirectory, sharedDirectory, (_event, filename) => {
+    this.headWatcher = this.watchNearest(gitDirectory, sharedDirectory, (_event, filename) => {
       if (filename === "HEAD") {
-        this.#settle(checkout);
+        this.settle(checkout);
       }
     });
-    this.#update(checkout);
+    this.update(checkout);
   }
 
   dispose(): void {
-    this.#app.events.off("registered", this.#send);
-    this.#headWatcher?.close();
-    this.#branchWatcher?.close();
-    clearTimeout(this.#settling);
+    this.app.events.off("registered", this.send);
+    this.headWatcher?.close();
+    this.branchWatcher?.close();
+    clearTimeout(this.settling);
   }
 
-  #watchNearest(
+  private watchNearest(
     folder: string,
     sharedDirectory: string,
     listener: WatchListener<string>,
   ): FSWatcher | undefined {
     try {
-      return watch(folder, listener).on("error", this.#logFailure);
+      return watch(folder, listener).on("error", this.logFailure);
     } catch (error) {
       if (hasCode(error, "ENOENT") && folder !== sharedDirectory) {
-        return this.#watchNearest(dirname(folder), sharedDirectory, listener);
+        return this.watchNearest(dirname(folder), sharedDirectory, listener);
       }
-      this.#logFailure(error);
+      this.logFailure(error);
       return undefined;
     }
   }
 
-  #update(checkout: Checkout): void {
+  private update(checkout: Checkout): void {
     const { repository, gitDirectory, sharedDirectory } = checkout;
-    const found = readStatus(repository, this.#logFailure);
-    this.#branchWatcher?.close();
+    const found = readStatus(repository, this.logFailure);
+    this.branchWatcher?.close();
     let branch = found?.head === "branch" ? found.branch : undefined;
     // The library gives no name for a branch without a commit, and that branch's folder can exist already.
     if (found?.head === "unborn") {
       try {
         branch = HEAD_BRANCH_REGEX.exec(readFileSync(join(gitDirectory, "HEAD"), "utf8"))?.[1];
       } catch (error) {
-        this.#logFailure(error);
+        this.logFailure(error);
       }
     }
     const heads = join(sharedDirectory, "refs", "heads");
     const folder = branch === undefined ? heads : dirname(join(heads, branch));
-    this.#branchWatcher = this.#watchNearest(folder, sharedDirectory, () => this.#settle(checkout));
+    this.branchWatcher = this.watchNearest(folder, sharedDirectory, () => this.settle(checkout));
     // A change made before the watch started causes no event.
-    const next = readStatus(repository, this.#logFailure);
-    if (!isDeepStrictEqual(next, this.#status)) {
-      this.#status = next;
-      this.#send();
+    const next = readStatus(repository, this.logFailure);
+    if (!isDeepStrictEqual(next, this.status)) {
+      this.status = next;
+      this.send();
     }
   }
 
-  #settle(checkout: Checkout): void {
-    clearTimeout(this.#settling);
-    this.#settling = setTimeout(() => this.#update(checkout), SETTLE_MS);
+  private settle(checkout: Checkout): void {
+    clearTimeout(this.settling);
+    this.settling = setTimeout(() => this.update(checkout), SETTLE_MS);
   }
 
-  readonly #send = (): void => {
-    this.#app.send({ jsonrpc: "2.0", method: "gitStatus", params: { status: this.#status } });
+  private readonly send = (): void => {
+    this.app.send({ jsonrpc: "2.0", method: "gitStatus", params: { status: this.status } });
   };
 
-  readonly #logFailure = (error: unknown): void => {
+  private readonly logFailure = (error: unknown): void => {
     const message = error instanceof Error ? error.message : String(error);
-    this.#logger.error(`Git status of ${this.#directory}: ${message}`);
+    this.logger.error(`Git status of ${this.directory}: ${message}`);
   };
 }
 
