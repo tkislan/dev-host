@@ -1,13 +1,13 @@
 import { ContainerModule } from "inversify";
-import { ILogger } from "../common/types.ts";
-import { IAppChannel, IRegisteredService } from "../connection/types.ts";
+import { IHostService, ILogger } from "../common/types.ts";
+import { IAppConnection } from "../connection/types.ts";
 import { GitStatusReporter } from "./git-status-reporter.ts";
 import { IGitStatusOptions } from "./types.ts";
 
 export const gitModule = new ContainerModule(({ bind }) => {
-  bind<IRegisteredService>(IRegisteredService).toResolvedValue(
-    (options: IGitStatusOptions, app: IAppChannel, logger: ILogger) =>
+  bind<IHostService>(IHostService).toResolvedValue(
+    (options: IGitStatusOptions, app: IAppConnection, logger: ILogger) =>
       new GitStatusReporter(options, app, logger),
-    [IGitStatusOptions, IAppChannel, ILogger],
+    [IGitStatusOptions, IAppConnection, ILogger],
   );
 });

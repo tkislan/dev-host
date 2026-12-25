@@ -21,4 +21,6 @@ the same.
   objects, also for a service from a module that the child loaded. On 2026-12-24
   [the documentation](https://inversify.io/docs/api/container/) said that options "will be shared by child containers
   created from the Container if you do not provide options for them".
+- **It has no events between services.** `onActivation` and `onDeactivation` run when a binding's service is created and
+  removed. An event has to come from an injected service, such as `IAppConnection`.
 - **`toService` gives the same singleton under a second identifier.** The service was constructed once.

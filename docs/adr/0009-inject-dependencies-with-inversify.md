@@ -18,10 +18,9 @@ An [Inversify](https://inversify.io) container creates the services, without dec
   its services with `toResolvedValue`, and `src/container.ts` loads the registries.
 - `activate()` starts a service and `dispose()` ends everything it started. Constructors have no side effects.
 - Each session gets a child container, with services of its own and access to the host's.
-- So does each registration with the app. Services that need it, such as the one that reports the git status, are
-  created when the app's `registered` arrives and end with that connection. They get a channel to the app and don't
-  check whether it is ready. The connection only starts and ends them as a group.
-- Sessions don't belong to a registration, because they keep running while the host is disconnected.
+- The connection to the app is one service, `IAppConnection`, for as long as the host runs. The others don't wait for
+  it: they prepare their work, and send their current state on its `registered` event, which comes again after every
+  reconnect. The connection itself knows whether the host is registered, and `send()` drops messages while it isn't.
 - A service that fails to start ends the host: `startServices` logs the error and exits with code 1, whoever called it.
   One that fails to end does so too, as an error that nobody handles.
 
@@ -35,12 +34,12 @@ An [Inversify](https://inversify.io) container creates the services, without dec
 - **Inversify with decorators**, as its documentation shows it. Node runs the source directly and can't erase
   decorators, so they would need a loader or a build, against [0002](0002-run-typescript-source-without-a-build.md).
 
-For the services that need a registration:
+For the services that send to the app:
 
-- **Loading and unloading their modules in the host's container.** Host services could then get the channel of a
-  connection that may end at any time.
-- **Host services that wait for `registered` themselves.** Each would need code to start, stop and start again with the
-  connection, which is what tied the git status to it before.
+- **A child container for each registration**, whose services start with `registered` and end with that connection. It
+  was built and dropped: nothing could be prepared while the host waits for `registered`, and it took more code.
+- **Holding messages in the connection until `registered`.** State that is sent on each `registered` would arrive twice
+  the first time, and the held messages would pile up while the app can't be reached.
 
 When a service fails to start:
 
@@ -55,6 +54,7 @@ When a service fails to start:
 - One service that fails ends every session of the host. Recovering from some failures can be added when there is a
   reason to.
 - The typecheck doesn't see a wrong or missing symbol. The tests that start the real program have to prove the wiring.
-- A registered service keeps nothing across a reconnect. The git status is read again from the start each time, which
-  took less than a millisecond.
+- A message that isn't state, and is sent while the host isn't registered, is lost. None exists yet.
+- A service doesn't start again after a reconnect. The git status comes from the repository found when the host started,
+  so one that is created or replaced later is followed only after a restart.
 - The host installs 8 more packages, about 7 MB.

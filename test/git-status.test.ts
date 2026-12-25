@@ -1,12 +1,13 @@
 import { Repository, Signature } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test, type Mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { IAppChannel } from "../src/connection/types.ts";
+import type { IAppConnection } from "../src/connection/types.ts";
 import { GitStatusReporter } from "../src/git/git-status-reporter.ts";
 import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
@@ -28,7 +29,8 @@ const GIT_ENVIRONMENT = {
 let root: string;
 let checkout: string;
 let logger: ReturnType<typeof fakeLogger>;
-let send: Mock<IAppChannel["send"]>;
+let events: IAppConnection["events"];
+let send: Mock<IAppConnection["send"]>;
 let reporter: GitStatusReporter;
 
 beforeEach(() => {
@@ -36,8 +38,9 @@ beforeEach(() => {
   checkout = join(root, "checkout");
   git(root, "init", "--quiet", "--initial-branch=main", checkout);
   logger = fakeLogger();
-  send = mock.fn<IAppChannel["send"]>();
-  reporter = new GitStatusReporter({ directory: checkout }, { send }, logger);
+  events = new EventEmitter();
+  send = mock.fn<IAppConnection["send"]>();
+  reporter = new GitStatusReporter({ directory: checkout }, { events, send }, logger);
 });
 
 afterEach(() => {
@@ -46,11 +49,11 @@ afterEach(() => {
 });
 
 await test(
-  "sends the status at the start and after each new commit, branch, detached HEAD and deleted checkout, and logs what fails",
+  "sends the status on each registration and after each new commit, branch, detached HEAD and deleted checkout, and logs what fails",
   TIMEOUT,
   async (t) => {
     reporter.activate();
-    assert.deepEqual(lastSent(), { head: "unborn" });
+    assert.deepEqual(sentOnRegistration(), { head: "unborn" });
 
     let status = await sentAfter("the first commit", () => commit(checkout));
     assert.deepEqual(status, { head: "branch", branch: "main", commit: headOf(checkout) });
@@ -89,6 +92,7 @@ await test(
     assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /NotFound/);
     assert.match(logger.error.mock.calls[1]?.arguments[0] ?? "", /ENOENT/);
     assert.equal(send.mock.callCount(), 8);
+    assert.equal(sentOnRegistration(), null);
   },
 );
 
@@ -99,7 +103,7 @@ await test(
     commit(checkout);
     const worktree = join(root, "worktree");
     git(checkout, "worktree", "add", "--quiet", "-b", "c/d", worktree);
-    reporter = new GitStatusReporter({ directory: worktree }, { send }, logger);
+    reporter = new GitStatusReporter({ directory: worktree }, { events, send }, logger);
     reporter.activate();
 
     let status = await sentAfter("a commit in the worktree", () => {
@@ -122,7 +126,7 @@ await test(
     git(checkout, "branch", "docs/old");
     git(checkout, "switch", "--quiet", "--orphan", "docs/new");
     reporter.activate();
-    assert.deepEqual(lastSent(), { head: "unborn" });
+    assert.deepEqual(sentOnRegistration(), { head: "unborn" });
 
     let status = await sentAfter("the first commit", () => commit(checkout));
     assert.deepEqual(status, { head: "branch", branch: "docs/new", commit: headOf(checkout) });
@@ -138,16 +142,16 @@ await test("sends no status for a repository that the library refuses to open", 
 
   reporter.activate();
 
-  assert.equal(lastSent(), null);
+  assert.equal(sentOnRegistration(), null);
   assert.match(logger.error.mock.calls[0]?.arguments[0] ?? "", /extensions\.refstorage/);
 });
 
-await test("sends no status at the start when HEAD is damaged", TIMEOUT, () => {
+await test("sends no status when HEAD is damaged", TIMEOUT, () => {
   writeFileSync(join(checkout, ".git", "HEAD"), "damaged");
 
   reporter.activate();
 
-  assert.equal(lastSent(), null);
+  assert.equal(sentOnRegistration(), null);
 });
 
 await test(
@@ -161,6 +165,7 @@ await test(
     reporter.dispose();
 
     assert.equal(countActive("Timeout"), 0);
+    assert.equal(events.listenerCount("registered"), 0);
     await until(() => countActive("FSEventWrap") === 0, "the file watches to end");
   },
 );
@@ -199,6 +204,13 @@ async function sentAfter(what: string, change: () => void): Promise<GitStatus | 
   const before = send.mock.callCount();
   change();
   await until(() => send.mock.callCount() > before, `a status after ${what}`);
+  return lastSent();
+}
+
+function sentOnRegistration(): GitStatus | null {
+  send.mock.resetCalls();
+  events.emit("registered");
+  assert.equal(send.mock.callCount(), 1);
   return lastSent();
 }
 

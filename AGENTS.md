@@ -97,16 +97,11 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 
 - Each feature has a folder under `src/` with its own `service-registry.ts`. Load it in `src/container.ts`, or in
   `src/session/service-registry.ts` when its services belong to a session.
-- Choose how long a service lives by the symbol it is bound under:
-  - `IHostService`: as long as the host.
-  - `IRegisteredService`: from the app's `registered` until that connection ends. It reaches the app through the
-    injected `IAppChannel` and never checks the connection itself. Pass its module to `createConnectionModule` in
-    `src/container.ts`.
-  - `ISessionService`: as long as its session, which keeps running while the host is disconnected.
-- Never use one of these symbols for another's services: a session without services of its own would get the host's, and
-  ending it would stop them.
-- Never inject `IAppChannel` into a host or session service. One that is first created for a registered service would
-  keep the channel of that connection after it ended.
+- Bind a host service under `IHostService` and a session service under `ISessionService`. Never use one symbol for both:
+  a session without services of its own would get the host's, and ending it would stop them.
+- To reach the app, inject `IAppConnection`. Start the work in `activate()` without waiting for the app, and send the
+  current state on each `registered` event: it comes again after every reconnect, and `send()` drops what is sent while
+  the host isn't registered.
 - Everything that is injected has an interface and a symbol of the same name.
 - Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
   `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may import

@@ -1,5 +1,4 @@
-import type { IRunningServices } from "../common/start-services.ts";
-import type { ILifecycle } from "../common/types.ts";
+import type { EventEmitter } from "node:events";
 import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
 
 export interface IConnectionOptions {
@@ -12,18 +11,10 @@ export interface IConnectionOptions {
 }
 export const IConnectionOptions = Symbol("IConnectionOptions");
 
-/** Reaches the app over one connection, whose registration the app has confirmed. */
-export interface IAppChannel {
+export interface IAppConnection {
+  /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */
+  readonly events: EventEmitter<{ registered: [] }>;
+  /** Drops the message unless the host is registered. */
   send(message: HostNotification): void;
 }
-export const IAppChannel = Symbol("IAppChannel");
-
-/** Created at a connection's first `registered`, and disposed when that connection ends. */
-export type IRegisteredService = ILifecycle;
-export const IRegisteredService = Symbol("IRegisteredService");
-
-export interface IRegisteredServicesFactory {
-  /** Starts new registered services. The caller disposes them. */
-  create(app: IAppChannel): IRunningServices;
-}
-export const IRegisteredServicesFactory = Symbol("IRegisteredServicesFactory");
+export const IAppConnection = Symbol("IAppConnection");

@@ -2,8 +2,8 @@ import { Repository } from "@napi-rs/simple-git";
 import { readFileSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { ILogger } from "../common/types.ts";
-import type { IAppChannel, IRegisteredService } from "../connection/types.ts";
+import type { IHostService, ILogger } from "../common/types.ts";
+import type { IAppConnection } from "../connection/types.ts";
 import type { GitStatus } from "../protocol/host-notification.schema.d.ts";
 import type { IGitStatusOptions } from "./types.ts";
 
@@ -17,26 +17,26 @@ interface Checkout {
   sharedDirectory: string;
 }
 
-/** Sends the git status when it starts and after each change. */
-export class GitStatusReporter implements IRegisteredService {
+/** Sends the git status on each registration and after each change. */
+export class GitStatusReporter implements IHostService {
   readonly #directory: string;
-  readonly #app: IAppChannel;
+  readonly #app: IAppConnection;
   readonly #logger: ILogger;
-  #sent: GitStatus | null | undefined;
+  #status: GitStatus | null = null;
   #headWatcher: FSWatcher | undefined;
   #branchWatcher: FSWatcher | undefined;
   #settling: NodeJS.Timeout | undefined;
 
-  constructor({ directory }: IGitStatusOptions, app: IAppChannel, logger: ILogger) {
+  constructor({ directory }: IGitStatusOptions, app: IAppConnection, logger: ILogger) {
     this.#directory = directory;
     this.#app = app;
     this.#logger = logger;
   }
 
   activate(): void {
+    this.#app.events.on("registered", this.#send);
     const repository = discover(this.#directory, this.#logFailure);
     if (repository === undefined) {
-      this.#send(null);
       return;
     }
 
@@ -53,14 +53,10 @@ export class GitStatusReporter implements IRegisteredService {
   }
 
   dispose(): void {
+    this.#app.events.off("registered", this.#send);
     this.#headWatcher?.close();
     this.#branchWatcher?.close();
     clearTimeout(this.#settling);
-  }
-
-  #send(status: GitStatus | null): void {
-    this.#sent = status;
-    this.#app.send({ jsonrpc: "2.0", method: "gitStatus", params: { status } });
   }
 
   #watchNearest(
@@ -97,8 +93,9 @@ export class GitStatusReporter implements IRegisteredService {
     this.#branchWatcher = this.#watchNearest(folder, sharedDirectory, () => this.#settle(checkout));
     // A change made before the watch started causes no event.
     const next = readStatus(repository, this.#logFailure);
-    if (!isDeepStrictEqual(next, this.#sent)) {
-      this.#send(next);
+    if (!isDeepStrictEqual(next, this.#status)) {
+      this.#status = next;
+      this.#send();
     }
   }
 
@@ -106,6 +103,10 @@ export class GitStatusReporter implements IRegisteredService {
     clearTimeout(this.#settling);
     this.#settling = setTimeout(() => this.#update(checkout), SETTLE_MS);
   }
+
+  readonly #send = (): void => {
+    this.#app.send({ jsonrpc: "2.0", method: "gitStatus", params: { status: this.#status } });
+  };
 
   readonly #logFailure = (error: unknown): void => {
     const message = error instanceof Error ? error.message : String(error);

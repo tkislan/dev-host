@@ -1,5 +1,5 @@
 import { Repository } from "@napi-rs/simple-git";
-import { Container, ContainerModule } from "inversify";
+import { Container } from "inversify";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -10,18 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
-import { afterEach, beforeEach, mock, test, type TestContext } from "node:test";
-import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
-import { startServices, type IRunningServices } from "../src/common/start-services.ts";
+import { afterEach, beforeEach, test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { startServices } from "../src/common/start-services.ts";
 import { IHostService, ILogger } from "../src/common/types.ts";
-import { createConnectionModule } from "../src/connection/service-registry.ts";
-import {
-  IAppChannel,
-  IConnectionOptions,
-  IRegisteredService,
-  IRegisteredServicesFactory,
-} from "../src/connection/types.ts";
-import { createContainer } from "../src/container.ts";
+import { connectionModule } from "../src/connection/service-registry.ts";
+import { IAppConnection, IConnectionOptions } from "../src/connection/types.ts";
 import type { GitStatus, HostNotification } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
@@ -42,8 +36,6 @@ const PONG = 0xa;
 const REGISTERED = JSON.stringify({ jsonrpc: "2.0", method: "registered" });
 const REGISTRATION = { name: "build-box", hostname: "ip-10-0-0-1" };
 const REGISTER = { jsonrpc: "2.0", method: "register", params: REGISTRATION };
-
-const SENT_AT_START = gitStatusMessage({ head: "unborn" });
 
 const TIMEOUT = { timeout: 10_000 };
 
@@ -73,16 +65,18 @@ afterEach(() => {
 });
 
 await test(
-  "runs new services for each registration, and registers again after a refusal and a close",
+  "announces each registration, sends only while registered, and registers again after a refusal and a close",
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
     const handshakes = t.mock.fn();
     server.on("upgrade", handshakes);
-    const { create, dispose, registeredModule } = fakeRegisteredService();
     const registrationTimeoutMs = 500;
-    const services = startConnection(logger, registeredModule, registrationTimeoutMs);
+    const { connection, services } = startConnection(logger, registrationTimeoutMs);
     t.after(() => services.dispose());
+    const unborn = gitStatusMessage({ head: "unborn" });
+    const registered = t.mock.fn(() => connection.send(unborn));
+    connection.events.on("registered", registered);
 
     const refused = await nextHandshake();
     refused.socket.end("HTTP/1.1 503 Service Unavailable\r\n\r\n");
@@ -101,37 +95,35 @@ await test(
     assert.equal(handshakes.mock.callCount(), 3);
     assert.match(logger.error.mock.calls[1]?.arguments[0] ?? "", /name is taken/);
 
+    connection.send(gitStatusMessage(null));
     sendFrame(third.socket, TEXT, "not JSON");
     sendFrame(third.socket, TEXT, JSON.stringify({ method: "registered" }));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 0);
-    assert.equal(create.mock.callCount(), 0);
 
-    assert.deepEqual(await confirmRegistration(third.socket), SENT_AT_START);
+    assert.deepEqual(await confirmRegistration(third.socket), unborn);
     assert.deepEqual(logger.info.mock.calls[0]?.arguments, ["Connected as build-box"]);
     await delay(registrationTimeoutMs + 100);
 
     sendFrame(third.socket, TEXT, REGISTERED);
     await assertNothingSent(third.socket);
-    create.mock.calls[0]?.arguments[0].send(gitStatusMessage(null));
+    connection.send(gitStatusMessage(null));
     assert.deepEqual(await receiveMessage(third.socket), gitStatusMessage(null));
     await assertNothingSent(third.socket);
     assert.equal(logger.info.mock.callCount(), 1);
 
-    assert.equal(dispose.mock.callCount(), 0);
     third.socket.destroy();
     const fourth = await nextHandshake();
-    assert.equal(dispose.mock.callCount(), 1);
+    connection.send(gitStatusMessage(null));
     accept(fourth);
     assert.deepEqual(await receiveMessage(fourth.socket), REGISTER);
-    assert.deepEqual(await confirmRegistration(fourth.socket), SENT_AT_START);
+    assert.deepEqual(await confirmRegistration(fourth.socket), unborn);
 
     const disposed = Promise.withResolvers<void>();
     logger.error.mock.mockImplementationOnce(() => disposed.resolve(services.dispose()));
     fourth.socket.destroy();
     await disposed.promise;
-    assert.equal(create.mock.callCount(), 2);
-    assert.equal(dispose.mock.callCount(), 2);
+    assert.equal(registered.mock.callCount(), 2);
   },
 );
 
@@ -140,8 +132,7 @@ await test(
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
-    const { registeredModule } = fakeRegisteredService();
-    const services = startConnection(logger, registeredModule, 500);
+    const { services } = startConnection(logger, 500);
     t.after(() => services.dispose());
 
     await nextHandshake();
@@ -163,42 +154,6 @@ await test(
     await services.dispose();
   },
 );
-
-await test("waits for the registered services to end when the host stops", TIMEOUT, async (t) => {
-  let ended = false;
-  const { dispose, registeredModule } = fakeRegisteredService();
-  dispose.mock.mockImplementation(async () => {
-    await nextTurn();
-    ended = true;
-  });
-  const services = startConnection(fakeLogger(), registeredModule, 10_000);
-  t.after(() => services.dispose());
-  const handshake = await nextHandshake();
-  accept(handshake);
-  await receiveMessage(handshake.socket);
-  await confirmRegistration(handshake.socket);
-
-  const stopped = services.dispose();
-  assert.equal((await receiveFrame(handshake.socket)).opcode, CLOSE);
-  handshake.socket.end();
-  await stopped;
-
-  assert.equal(ended, true);
-});
-
-await test("reports the git status to the app on the connection of each registration", async (t) => {
-  const container = createContainer({
-    logger: fakeLogger(),
-    gitStatus: { directory: temporaryDirectory(t) },
-    connection: connectionOptions(10_000),
-  });
-  const registeredServices = container.get<IRegisteredServicesFactory>(IRegisteredServicesFactory);
-
-  for (const send of [mock.fn<IAppChannel["send"]>(), mock.fn<IAppChannel["send"]>()]) {
-    await registeredServices.create({ send }).dispose();
-    assert.deepEqual(send.mock.calls[0]?.arguments, [gitStatusMessage(null)]);
-  }
-});
 
 await test(
   "logs only from the level it is given, and exits with code 0 after SIGINT though the server never answers the close",
@@ -272,40 +227,19 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   return { host, socket: handshake.socket };
 }
 
-function fakeRegisteredService() {
-  const dispose = mock.fn<IRegisteredService["dispose"]>();
-  const create = mock.fn((app: IAppChannel): IRegisteredService => ({
-    activate: () => app.send(SENT_AT_START),
-    dispose,
-  }));
-  const registeredModule = new ContainerModule(({ bind }) => {
-    bind<IRegisteredService>(IRegisteredService).toResolvedValue(create, [IAppChannel]);
-  });
-  return { create, dispose, registeredModule };
-}
-
-function startConnection(
-  logger: ILogger,
-  registeredModule: ContainerModule,
-  registrationTimeoutMs: number,
-): IRunningServices {
+function startConnection(logger: ILogger, registrationTimeoutMs: number) {
   const container = new Container({ defaultScope: "Singleton" });
   container.bind<ILogger>(ILogger).toConstantValue(logger);
-  container
-    .bind<IConnectionOptions>(IConnectionOptions)
-    .toConstantValue(connectionOptions(registrationTimeoutMs));
-  container.load(createConnectionModule(container, [registeredModule]));
-  return startServices(container, IHostService);
-}
-
-function connectionOptions(registrationTimeoutMs: number): IConnectionOptions {
-  return {
+  container.bind<IConnectionOptions>(IConnectionOptions).toConstantValue({
     url: new URL(url),
     apiKey: "key-1",
     registration: REGISTRATION,
     registrationTimeoutMs,
     retryDelayMs: 10,
-  };
+  });
+  container.load(connectionModule);
+  const connection = container.get<IAppConnection>(IAppConnection);
+  return { connection, services: startServices(container, IHostService) };
 }
 
 function gitStatusMessage(status: GitStatus | null): HostNotification {

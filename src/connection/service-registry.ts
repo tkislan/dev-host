@@ -1,24 +1,12 @@
-import { ContainerModule, type Container } from "inversify";
+import { ContainerModule } from "inversify";
 import { IHostService, ILogger } from "../common/types.ts";
 import { AppConnection } from "./app-connection.ts";
-import { RegisteredServicesFactory } from "./registered-services-factory.ts";
-import { IConnectionOptions, IRegisteredServicesFactory } from "./types.ts";
+import { IAppConnection, IConnectionOptions } from "./types.ts";
 
-export function createConnectionModule(
-  host: Container,
-  registeredServiceModules: readonly ContainerModule[],
-): ContainerModule {
-  return new ContainerModule(({ bind }) => {
-    bind<IRegisteredServicesFactory>(IRegisteredServicesFactory).toResolvedValue(
-      () => new RegisteredServicesFactory(host, registeredServiceModules),
-    );
-    bind<IHostService>(IHostService).toResolvedValue(
-      (
-        options: IConnectionOptions,
-        registeredServices: IRegisteredServicesFactory,
-        logger: ILogger,
-      ) => new AppConnection(options, registeredServices, logger),
-      [IConnectionOptions, IRegisteredServicesFactory, ILogger],
-    );
-  });
-}
+export const connectionModule = new ContainerModule(({ bind }) => {
+  bind<IAppConnection>(IAppConnection).toResolvedValue(
+    (options: IConnectionOptions, logger: ILogger) => new AppConnection(options, logger),
+    [IConnectionOptions, ILogger],
+  );
+  bind<IHostService>(IHostService).toService(IAppConnection);
+});

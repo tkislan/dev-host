@@ -1,30 +1,23 @@
+import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import type { IRunningServices } from "../common/start-services.ts";
 import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type { IConnectionOptions, IRegisteredServicesFactory } from "./types.ts";
+import type { IAppConnection, IConnectionOptions } from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
-/**
- * Keeps the host connected and registered, and runs the services that need that. `dispose()` finishes even if the
- * server never answers the close.
- */
-export class AppConnection implements IHostService {
+/** Keeps the host connected and registered. `dispose()` finishes even if the server never answers the close. */
+export class AppConnection implements IAppConnection, IHostService {
+  readonly events = new EventEmitter<{ registered: [] }>();
   readonly #options: IConnectionOptions;
-  readonly #registeredServices: IRegisteredServicesFactory;
   readonly #logger: ILogger;
   readonly #stop = new AbortController();
+  #registeredSocket: WebSocket | undefined;
   #stopped: Promise<void> | undefined;
 
-  constructor(
-    options: IConnectionOptions,
-    registeredServices: IRegisteredServicesFactory,
-    logger: ILogger,
-  ) {
+  constructor(options: IConnectionOptions, logger: ILogger) {
     this.#options = options;
-    this.#registeredServices = registeredServices;
     this.#logger = logger;
   }
 
@@ -37,6 +30,12 @@ export class AppConnection implements IHostService {
     await this.#stopped;
   }
 
+  send(message: HostNotification): void {
+    if (this.#registeredSocket !== undefined) {
+      send(this.#registeredSocket, message);
+    }
+  }
+
   async #keepConnected(): Promise<void> {
     const { url, apiKey, retryDelayMs } = this.#options;
     const { signal } = this.#stop;
@@ -46,10 +45,14 @@ export class AppConnection implements IHostService {
       });
       const endReason = await registerAndWaitForEnd(socket, {
         ...this.#options,
-        registeredServices: this.#registeredServices,
         logger: this.#logger,
         signal,
+        onRegistered: () => {
+          this.#registeredSocket = socket;
+          this.events.emit("registered");
+        },
       });
+      this.#registeredSocket = undefined;
       if (!signal.aborted) {
         this.#logger.error(
           `${url.host}: ${endReason}. Trying again in ${retryDelayMs / 1_000} seconds.`,
@@ -67,16 +70,15 @@ export class AppConnection implements IHostService {
 async function registerAndWaitForEnd(
   socket: WebSocket,
   options: Pick<IConnectionOptions, "registration" | "registrationTimeoutMs"> & {
-    registeredServices: IRegisteredServicesFactory;
     logger: ILogger;
     signal: AbortSignal;
+    onRegistered: () => void;
   },
 ): Promise<string> {
-  const { registration, registeredServices, registrationTimeoutMs, logger, signal } = options;
+  const { registration, registrationTimeoutMs, logger, signal, onRegistered } = options;
   const ended = Promise.withResolvers<string>();
   let opened = false;
   let closeTimeout: NodeJS.Timeout | undefined;
-  let services: IRunningServices | undefined;
 
   function end(reason: string): void {
     ended.resolve(opened ? reason : "The server can't be reached, or it refused the API key");
@@ -100,7 +102,7 @@ async function registerAndWaitForEnd(
       socket.removeEventListener("message", receive);
       clearTimeout(registrationTimeout);
       logger.info(`Connected as ${registration.name}`);
-      services = registeredServices.create({ send: (message) => send(socket, message) });
+      onRegistered();
     }
   }
 
@@ -120,7 +122,6 @@ async function registerAndWaitForEnd(
   socket.removeEventListener("message", receive);
   clearTimeout(registrationTimeout);
   clearTimeout(closeTimeout);
-  await services?.dispose();
   return endReason;
 }
 
