@@ -40,6 +40,9 @@ For the services that send to the app:
   was built and dropped: nothing could be prepared while the host waits for `registered`, and it took more code.
 - **Holding messages in the connection until `registered`.** State that is sent on each `registered` would arrive twice
   the first time, and the held messages would pile up while the app can't be reached.
+- **A shared event service**, so that neither the connection nor the others know each other. It was tried and works with
+  about 20 more lines, but an event nobody listens to is lost without a trace. VS Code's Python and Jupyter extensions,
+  which use Inversify too, also inject the service that owns an event.
 
 When a service fails to start:
 
