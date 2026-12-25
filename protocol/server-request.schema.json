@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerRequest",
+  "description": "A JSON-RPC 2.0 call from the server to a host.\n\nA relative path in `params` starts at the folder the host was started in.",
+  "oneOf": [
+    {
+      "description": "Answered with a `DirectoryListing`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "listDirectory"
+        },
+        "params": {
+          "$ref": "#/$defs/PathParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with a `ReadFileResult`, then the content.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "readFile"
+        },
+        "params": {
+          "$ref": "#/$defs/PathParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Followed by the content, and answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "writeFile"
+        },
+        "params": {
+          "$ref": "#/$defs/WriteFileParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "deleteFile"
+        },
+        "params": {
+          "$ref": "#/$defs/PathParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "createDirectory"
+        },
+        "params": {
+          "$ref": "#/$defs/RecursiveParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "deleteDirectory"
+        },
+        "params": {
+          "$ref": "#/$defs/RecursiveParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    }
+  ],
+  "$defs": {
+    "PathParams": {
+      "description": "Names a file or directory, in a call's `params` or a REST request's query.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "RecursiveParams": {
+      "description": "Names a directory to create or delete, in a call's `params` or a REST request's query.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "recursive": {
+          "description": "Creates missing parents and accepts an existing directory, or deletes one with its contents.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "path",
+        "recursive"
+      ]
+    },
+    "WriteFileParams": {
+      "description": "The `params` of a `writeFile` call.",
+      "type": "object",
+      "properties": {
+        "contentSize": {
+          "description": "How many bytes of content follow.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "contentSize"
+      ]
+    }
+  }
+}
