@@ -2,6 +2,7 @@ import { Repository } from "@napi-rs/simple-git";
 import { readFileSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { hasCode } from "../common/has-code.ts";
 import type { IHostService, ILogger } from "../common/types.ts";
 import type { IAppConnection } from "../connection/types.ts";
 import type { GitStatus } from "../protocol/host-notification.schema.d.ts";
@@ -143,8 +144,4 @@ function readStatus(
     logFailure(error);
     return null;
   }
-}
-
-function hasCode(error: unknown, code: string): boolean {
-  return error instanceof Error && "code" in error && error.code === code;
 }

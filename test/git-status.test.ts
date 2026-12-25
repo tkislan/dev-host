@@ -31,6 +31,7 @@ let checkout: string;
 let logger: ReturnType<typeof fakeLogger>;
 let events: IAppConnection["events"];
 let send: Mock<IAppConnection["send"]>;
+let app: IAppConnection;
 let reporter: GitStatusReporter;
 
 beforeEach(() => {
@@ -40,7 +41,8 @@ beforeEach(() => {
   logger = fakeLogger();
   events = new EventEmitter();
   send = mock.fn<IAppConnection["send"]>();
-  reporter = new GitStatusReporter({ directory: checkout }, { events, send }, logger);
+  app = { events, send, handle: mock.fn<IAppConnection["handle"]>() };
+  reporter = new GitStatusReporter({ directory: checkout }, app, logger);
 });
 
 afterEach(() => {
@@ -103,7 +105,7 @@ await test(
     commit(checkout);
     const worktree = join(root, "worktree");
     git(checkout, "worktree", "add", "--quiet", "-b", "c/d", worktree);
-    reporter = new GitStatusReporter({ directory: worktree }, { events, send }, logger);
+    reporter = new GitStatusReporter({ directory: worktree }, app, logger);
     reporter.activate();
 
     let status = await sentAfter("a commit in the worktree", () => {

@@ -2,17 +2,29 @@ import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
+import { ConnectionCalls } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type { IAppConnection, IConnectionOptions } from "./types.ts";
+import type {
+  CallHandler,
+  CallHandlers,
+  CallMethod,
+  IAppConnection,
+  IConnectionOptions,
+} from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
-/** Keeps the host connected and registered. `dispose()` finishes even if the server never answers the close. */
+/**
+ * Keeps the host connected and registered. `dispose()` waits for the handlers that still run, but not for a server that
+ * never answers the close.
+ */
 export class AppConnection implements IAppConnection, IHostService {
   readonly events = new EventEmitter<{ registered: [] }>();
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
   private readonly stop = new AbortController();
+  private readonly handlers: CallHandlers = {};
+  private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
   private stopped: Promise<void> | undefined;
 
@@ -28,12 +40,19 @@ export class AppConnection implements IAppConnection, IHostService {
   async dispose(): Promise<void> {
     this.stop.abort();
     await this.stopped;
+    await Promise.all(this.answering);
   }
 
   send(message: HostNotification): void {
     if (this.registeredSocket !== undefined) {
       send(this.registeredSocket, message);
     }
+  }
+
+  handle<Method extends CallMethod>(method: Method, handler: CallHandler<Method>): void {
+    // TypeScript can't tell that the handler fits the whole map, only a view of it with this one method.
+    const slot: { [Name in Method]?: CallHandler<Name> } = this.handlers;
+    slot[method] = handler;
   }
 
   private async keepConnected(): Promise<void> {
@@ -43,12 +62,14 @@ export class AppConnection implements IAppConnection, IHostService {
       const socket = new WebSocket(new URL("/api/hosts/connect", url), {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
+      socket.binaryType = "arraybuffer";
       const endReason = await registerAndWaitForEnd(socket, {
         ...this.options,
         logger: this.logger,
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
+          this.answerCalls(socket);
           this.events.emit("registered");
         },
       });
@@ -64,6 +85,16 @@ export class AppConnection implements IAppConnection, IHostService {
         });
       }
     }
+  }
+
+  private answerCalls(socket: WebSocket): void {
+    const calls = new ConnectionCalls(socket, this.handlers);
+    socket.addEventListener("message", ({ data }) => this.track(calls.receive(data)));
+  }
+
+  private track(received: Promise<void>): void {
+    const tracked: Promise<unknown> = received.finally(() => this.answering.delete(tracked));
+    this.answering.add(tracked);
   }
 }
 

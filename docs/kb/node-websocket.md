@@ -1,7 +1,7 @@
 # Node's WebSocket client
 
-Tried on 2026-12-22 and 2026-12-24 on Linux x64 with Node 22.19.0 and 26.15.0, against a small server that did the
-handshake itself. Where no version is named, both did the same.
+Tried on 2026-12-22, 2026-12-24 and 2026-12-25 on Linux x64 with Node 22.19.0 and 26.15.0, against a small server that
+did the handshake itself. Where no version is named, both did the same.
 
 - **A refused handshake looks like an unreachable server.** The client gets neither the status code nor the body.
 
@@ -21,6 +21,21 @@ handshake itself. Where no version is named, both did the same.
   26.15.0. The first `error` fires before `close()` returns.
 - **After `close()`, no message arrives**: what the server sends then fires no `message` event.
 - **`send()` throws only while connecting.** While the socket is closing, or once it has closed, it drops the message.
+- **`send()` queues everything at once.** After 80 calls with 64 KiB each, `bufferedAmount` was 5 MiB, and a message
+  sent one turn of the event loop later arrived after all 80. When each piece was sent only once `bufferedAmount` was 0,
+  such a message arrived after the first piece, also while the server didn't read for 300 ms.
+- **No event tells when the queue is empty**, so the sender has to look at `bufferedAmount` again later. To a peer that
+  read, 80 pieces of 64 KiB sent this way took about 100 ms with a 1 ms timer between looks, and about 10 ms with
+  `setImmediate`, which keeps the CPU busy while it waits.
+- **With a peer that stopped reading, `bufferedAmount` stayed above 0** once the system's buffers were full, after
+  2.6 MiB here. It was 0 after the connection was destroyed, although the
+  [standard](https://websockets.spec.whatwg.org/#dom-websocket-bufferedamount) says that it doesn't reset on close.
+- **Senders that each wait for `bufferedAmount` to be 0 take turns only while the system's send buffer is large.** On
+  loopback, the pieces of two and of four answers alternated one by one. With the host's send buffer set to 16 KiB
+  (`SO_SNDBUF`, through an `LD_PRELOAD` shim) and a server that read 4 MiB a second, three answers of 5 MiB were sent in
+  runs of up to 42 pieces of one answer, and one answer got no piece for 1.6 seconds. With 32 KiB, six answers and
+  256 KiB a second, one got none for 22.6 seconds. The app fails a call after 60 seconds without a message of it.
+- **A binary message arrives as a `Blob`** unless `binaryType` is `"arraybuffer"`.
 - **It answers pings by itself**, and no event tells the program about them.
 - **The constructor takes headers**: `new WebSocket(url, { headers })`. A header value with a line break makes it throw a
   `TypeError` that quotes the whole value, so an invalid API key has to be refused before that.

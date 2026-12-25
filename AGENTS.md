@@ -64,7 +64,7 @@ in `.nvmrc` and on 22.19.0, the oldest supported one. After changing a `uses:` l
 
 `npm start` runs Node with `exec`, because the shell that npm starts doesn't pass SIGTERM on to it.
 
-Each of the two schema files in `protocol/` is a copy of the file with the same name in
+Each of the four schema files in `protocol/` is a copy of the file with the same name in
 [pi-mission-control's `crates/protocol/`](https://github.com/tkislan/pi-mission-control/tree/main/crates/protocol).
 Change it there first, copy it from a merged commit, and name that commit in the commit message. The types in
 `src/protocol/` are generated from the copies, and CI fails when they don't match.
@@ -102,6 +102,10 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 - To reach the app, inject `IAppConnection`. Start the work in `activate()` without waiting for the app, and send the
   current state on each `registered` event: it comes again after every reconnect, and `send()` drops what is sent while
   the host isn't registered.
+- To answer the app's calls, register a handler for each method with `IAppConnection`'s `handle(method, handler)` in
+  `activate()`. It gets the typed `params` and the complete content, and returns the method's result, where a `Buffer`
+  is sent as the answer's content. It throws a `CallError` with a reason for a failure to report: any other error ends
+  the host.
 - Everything that is injected has an interface and a symbol of the same name.
 - Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
   `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may import
@@ -115,7 +119,7 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 ## Constraints
 
 - **Ask before adding a dependency**, and record the choice as an ADR. One that is already
-  decided, such as Pi's SDK or vscode-jsonrpc, is added with the first code that uses it.
+  decided, such as Pi's SDK, is added with the first code that uses it.
 - **Anyone who can send the host a prompt has a shell on its machine**, with the permissions of the user the host
   runs as. Every path that accepts remote input is authenticated from its first version, including in
   development.
