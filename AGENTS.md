@@ -81,14 +81,36 @@ ahead of it.
 - Every session runs on the main thread, beside the connection to the app
   ([0005](docs/adr/0005-run-sessions-through-the-pi-sdk.md)). Never block it: CPU work in one place stalls every
   session and the connection.
-- Handle every socket `error` event and every promise rejection. An unhandled one ends the host, and every
-  session in it.
+- Handle the failures to expect, such as a lost connection or an unreadable repository, where they happen. That includes
+  every socket's `error` event: an unhandled one ends the host, and every session in it.
+- Exit early on any other failure, and when a service fails to start or end: the host ends with exit code 1. Don't catch
+  such an error or rejection only to log it and go on. A host that is down is better than one that runs on half broken.
 - Add WebSocket handlers with `addEventListener`, not `ws.onmessage =`: the linter finds an unhandled promise
   only in the first form.
 - Keep the API key out of `process.env`. Sessions share the host's environment, and Pi's `bash` tool passes it to
   every command.
 - A prompt sent while a session is running needs `steer` or `followUp`; `prompt()` rejects one without that
   choice. Wait for `agent_settled`, not `agent_end`, to know that Pi won't continue on its own.
+
+To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
+[how Inversify behaves](docs/kb/inversify.md)):
+
+- Each feature has a folder under `src/` with its own `service-registry.ts`. Load it in `src/container.ts`, or in
+  `src/session/service-registry.ts` when its services belong to a session.
+- Bind a host service under `IHostService` and a session service under `ISessionService`. Never use one symbol for both:
+  a session without services of its own would get the host's, and ending it would stop them.
+- To reach the app, inject `IAppConnection`. Start the work in `activate()` without waiting for the app, and send the
+  current state on each `registered` event: it comes again after every reconnect, and `send()` drops what is sent while
+  the host isn't registered.
+- Everything that is injected has an interface and a symbol of the same name.
+- Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
+  `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may import
+  `inversify`.
+- A constructor has no side effects. Start the work in `activate()`, and end everything it started in `dispose()`.
+- Set `defaultScope: "Singleton"` on every container. A child container doesn't inherit it.
+- Log only through the injected `ILogger`.
+- In a test, pass fakes to the constructor, or bind them in a container that loads the module under test. Don't patch
+  another service's class.
 
 ## Constraints
 

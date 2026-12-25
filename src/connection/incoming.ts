@@ -1,6 +1,6 @@
 import { Compile } from "typebox/compile";
-import schema from "../protocol/server-notification.schema.json" with { type: "json" };
-import type { ServerNotification } from "./protocol/server-notification.schema.d.ts";
+import schema from "../../protocol/server-notification.schema.json" with { type: "json" };
+import type { ServerNotification } from "../protocol/server-notification.schema.d.ts";
 
 const validator = Compile(schema);
 

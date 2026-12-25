@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { LOG_LEVELS, type LogLevel } from "./common/json-logger.ts";
 
 const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -6,6 +7,7 @@ export interface Settings {
   url: URL;
   apiKey: string;
   name: string;
+  logLevel: LogLevel;
 }
 
 /** Throws an error that names the variable when one is missing, blank or invalid. */
@@ -14,6 +16,7 @@ export function readSettings(environment: NodeJS.ProcessEnv, hostname: string): 
     url: parseUrl(required(environment, "MISSION_CONTROL_URL")),
     apiKey: readApiKey(required(environment, "MISSION_CONTROL_API_KEY_FILE")),
     name: optional(environment, "DEV_HOST_NAME") ?? hostname,
+    logLevel: parseLogLevel(optional(environment, "DEV_HOST_LOG_LEVEL") ?? "info"),
   };
 }
 
@@ -45,6 +48,14 @@ function parseUrl(value: string): URL {
     throw new Error("MISSION_CONTROL_URL must have no user name, path, query or fragment");
   }
   return url;
+}
+
+function parseLogLevel(value: string): LogLevel {
+  const level = LOG_LEVELS.find((name) => name === value);
+  if (level === undefined) {
+    throw new Error(`DEV_HOST_LOG_LEVEL must be one of ${LOG_LEVELS.join(", ")}`);
+  }
+  return level;
 }
 
 function readApiKey(path: string): string {
