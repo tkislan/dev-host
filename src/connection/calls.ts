@@ -1,7 +1,7 @@
-import { setTimeout as delay } from "node:timers/promises";
+import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import type { FailureReason, HostResponse } from "../protocol/host-response.schema.d.ts";
 import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
-import { parseCall } from "./incoming.ts";
+import { parseCall, parseServerNotification } from "./incoming.ts";
 import {
   CallError,
   MAX_CONTENT_BYTES,
@@ -13,7 +13,8 @@ import {
 
 const ID_BYTES = 4;
 const PIECE_BYTES = 64 * 1024;
-const DRAIN_POLL_MS = 1;
+// Other messages wait behind everything sent before them, so only this much of an answer is unconfirmed at once.
+const WINDOW_BYTES = 4 * PIECE_BYTES;
 const FAILED_OPERATION_CODE = 1;
 const UNKNOWN_CALL_CODE = -32601;
 
@@ -21,34 +22,57 @@ interface IncomingContent {
   request: ServerRequest;
   content: Buffer;
   received: number;
+  timeout: NodeJS.Timeout;
 }
 
-/** Answers the calls of one connection, whose unsent answers and half-received content are dropped when it ends. */
+interface OutgoingContent {
+  confirmed: number;
+  wake: () => void;
+}
+
+/** Answers the calls of one connection. */
 export class ConnectionCalls {
   private readonly socket: WebSocket;
   private readonly handlers: CallHandlers;
+  private readonly contentTimeoutMs: number;
   private readonly incoming = new Map<number, IncomingContent>();
+  private readonly outgoing = new Map<number, OutgoingContent>();
+  private ended = false;
 
-  constructor(socket: WebSocket, handlers: CallHandlers) {
+  constructor(socket: WebSocket, handlers: CallHandlers, contentTimeoutMs: number) {
     this.socket = socket;
     this.handlers = handlers;
+    this.contentTimeoutMs = contentTimeoutMs;
   }
 
   /**
-   * Takes one message's data, binary data as an `ArrayBuffer`. Finishes once the call it completes, if any, is
-   * answered, and rejects with a handler's error that isn't a `CallError`.
+   * Takes one message's data, binary data as an `ArrayBuffer`. Finishes once the answer to the call it completes, if
+   * any, is sent or dropped, and rejects with a handler's error that isn't a `CallError`.
    */
   async receive(data: unknown): Promise<void> {
     if (typeof data === "string") {
-      await this.receiveCall(data);
+      await this.receiveText(data);
     } else if (data instanceof ArrayBuffer) {
       await this.receivePiece(Buffer.from(data));
     }
   }
 
-  private async receiveCall(text: string): Promise<void> {
+  /** Call it once the connection is gone: drops half-received and unsent content, and ends the timers. */
+  end(): void {
+    this.ended = true;
+    for (const { timeout } of this.incoming.values()) {
+      clearTimeout(timeout);
+    }
+    this.incoming.clear();
+    for (const { wake } of this.outgoing.values()) {
+      wake();
+    }
+  }
+
+  private async receiveText(text: string): Promise<void> {
     const call = parseCall(text);
     if (call === undefined) {
+      this.receiveNotification(text);
       return;
     }
     const { id, request } = call;
@@ -60,7 +84,21 @@ export class ConnectionCalls {
       this.sendFailure(id, "tooLarge", "The content is above 5 MiB");
     } else {
       const content = Buffer.alloc(request.params.contentSize);
-      this.incoming.set(id, { request, content, received: 0 });
+      const timeout = setTimeout(() => this.abandon(id), this.contentTimeoutMs);
+      this.incoming.set(id, { request, content, received: 0, timeout });
+    }
+  }
+
+  private receiveNotification(text: string): void {
+    const notification = parseServerNotification(text);
+    if (notification?.method !== "received") {
+      return;
+    }
+    const { id, receivedSize } = notification.params;
+    const transfer = this.outgoing.get(id);
+    if (transfer !== undefined) {
+      transfer.confirmed = Math.max(transfer.confirmed, receivedSize);
+      transfer.wake();
     }
   }
 
@@ -75,16 +113,34 @@ export class ConnectionCalls {
     }
     const piece = frame.subarray(ID_BYTES);
     if (call.received + piece.length > call.content.length) {
-      this.incoming.delete(id);
+      this.drop(id, call);
       this.sendFailure(id, "other", "More content arrived than the call announced");
       return;
     }
     call.content.set(piece, call.received);
     call.received += piece.length;
+    call.timeout.refresh();
+    this.confirm(id, call.received);
     if (call.received === call.content.length) {
-      this.incoming.delete(id);
+      this.drop(id, call);
       await this.answer(call.request, call.content);
     }
+  }
+
+  private confirm(id: number, receivedSize: number): void {
+    const params = { id, receivedSize };
+    const message: HostNotification = { jsonrpc: "2.0", method: "received", params };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  private abandon(id: number): void {
+    this.incoming.delete(id);
+    this.sendFailure(id, "other", "The content stopped arriving");
+  }
+
+  private drop(id: number, { timeout }: IncomingContent): void {
+    clearTimeout(timeout);
+    this.incoming.delete(id);
   }
 
   private async answer(request: ServerRequest, content: Buffer): Promise<void> {
@@ -131,16 +187,25 @@ export class ConnectionCalls {
   private async sendContent(id: number, content: Buffer): Promise<void> {
     const header = Buffer.alloc(ID_BYTES);
     header.writeUInt32BE(id);
+    const transfer: OutgoingContent = { confirmed: 0, wake: () => {} };
+    this.outgoing.set(id, transfer);
     let offset = 0;
-    while (offset < content.length && this.socket.readyState === WebSocket.OPEN) {
-      // A queued piece delays every message sent after it, and a WebSocket has no event for an empty queue.
-      if (this.socket.bufferedAmount > 0) {
-        await delay(DRAIN_POLL_MS);
-      } else {
+    while (offset < content.length && !this.ended) {
+      if (offset < transfer.confirmed + WINDOW_BYTES) {
         this.socket.send(Buffer.concat([header, content.subarray(offset, offset + PIECE_BYTES)]));
         offset += PIECE_BYTES;
+      } else {
+        const woken = Promise.withResolvers<boolean>();
+        transfer.wake = () => woken.resolve(true);
+        const timeout = setTimeout(() => woken.resolve(false), this.contentTimeoutMs);
+        const wokenInTime = await woken.promise;
+        clearTimeout(timeout);
+        if (!wokenInTime) {
+          break;
+        }
       }
     }
+    this.outgoing.delete(id);
   }
 }
 

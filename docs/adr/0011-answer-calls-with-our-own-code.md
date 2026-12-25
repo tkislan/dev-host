@@ -25,9 +25,10 @@ out: checking the parameters.
 
 - **`vscode-jsonrpc`, as 0004 decided.** It would hand each call to its handler, write the answers, and bring
   cancellation, which JSON-RPC doesn't define, so the app would have to implement it too. The host would still need the
-  schema check, and its own code for the binary frames.
+  schema check, and its own code for the binary frames and their confirmations.
 
 ## Consequences
 
-- Cancelling a call would have to be built.
+- Cancelling a call would have to be built. Without it, the app can't tell the host that it has given up on a call, so
+  the host drops content that hasn't moved for 60 seconds, the app's own limit.
 - Handing each call to its handler and writing the answers, errors included, are the host's own code.

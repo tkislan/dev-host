@@ -56,23 +56,25 @@ export class AppConnection implements IAppConnection, IHostService {
   }
 
   private async keepConnected(): Promise<void> {
-    const { url, apiKey, retryDelayMs } = this.options;
+    const { url, apiKey, retryDelayMs, contentTimeoutMs } = this.options;
     const { signal } = this.stop;
     while (!signal.aborted) {
       const socket = new WebSocket(new URL("/api/hosts/connect", url), {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       socket.binaryType = "arraybuffer";
+      const calls = new ConnectionCalls(socket, this.handlers, contentTimeoutMs);
       const endReason = await registerAndWaitForEnd(socket, {
         ...this.options,
         logger: this.logger,
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
-          this.answerCalls(socket);
+          socket.addEventListener("message", ({ data }) => this.track(calls.receive(data)));
           this.events.emit("registered");
         },
       });
+      calls.end();
       this.registeredSocket = undefined;
       if (!signal.aborted) {
         this.logger.error(
@@ -85,11 +87,6 @@ export class AppConnection implements IAppConnection, IHostService {
         });
       }
     }
-  }
-
-  private answerCalls(socket: WebSocket): void {
-    const calls = new ConnectionCalls(socket, this.handlers);
-    socket.addEventListener("message", ({ data }) => this.track(calls.receive(data)));
   }
 
   private track(received: Promise<void>): void {

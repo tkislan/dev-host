@@ -13,6 +13,8 @@ export interface IConnectionOptions {
   /** How long the server has to confirm the registration, from the start of a connection attempt. */
   registrationTimeoutMs: number;
   retryDelayMs: number;
+  /** How long content may wait for its next piece, or for a confirmation, before the host drops it. */
+  contentTimeoutMs: number;
 }
 export const IConnectionOptions = Symbol("IConnectionOptions");
 
