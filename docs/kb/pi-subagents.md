@@ -6,6 +6,8 @@ subagent ran alone and two in parallel, each with a shell command.
 
 - **Pi has no subagents of its own.** An extension adds them. The example runs each one as
   `pi --mode json -p --no-session` and reads the messages it prints.
+- **In a program that isn't Pi, the example starts that program again.** It runs `process.argv[1]` with Pi's arguments.
+  From the host, that started a second host, which ignored them (tried on 2026-12-26 with Pi 1.12.0).
 - **A finished subagent's transcript is stored in the parent session.** The tool result entry of the
   `subagent` call holds every user, assistant, and tool result message of each subagent, under
   `details.results[].messages`. Reading the parent's session shows them, and no other session file exists.
