@@ -19,6 +19,7 @@ which made the host.
 - [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
+- [0014: Change checkouts through the git command](adr/0014-change-checkouts-through-the-git-command.md)
 
 ## Knowledge
 
@@ -26,6 +27,8 @@ which made the host.
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
+- [Changing a checkout with the `git` command](kb/git-command.md): what a stash, switch or pull does without an error,
+  and stopping git and its hooks
 - [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, binary messages, pings, large answers
   and the send queue, message sizes, and what differs between Node versions
 - [Node's file functions](kb/files.md): creating and deleting, paths with links, `..` or NUL bytes, overlapping writes,
