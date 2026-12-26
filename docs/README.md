@@ -26,10 +26,10 @@ which made the host.
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
-- [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, the send queue, binary messages, pings,
-  message sizes, and what differs between Node versions
+- [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, binary messages, pings, large answers
+  and the send queue, message sizes, and what differs between Node versions
 - [Node's file functions](kb/files.md): creating and deleting, paths with links, `..` or NUL bytes, overlapping writes,
-  `/proc`, and FIFOs
+  `/proc`, base64, and FIFOs
 - [Inversify](kb/inversify.md): what the typecheck misses, and child containers
 - [Writing the log to stdout](kb/stdout.md): readers that go away or hang, and exiting
 - [Node's test runner](kb/node-test.md): when a file's hooks run, and a loop that `timeout` can't end

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
-import { ConnectionCalls } from "./calls.ts";
+import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
 import type {
   CallHandler,
@@ -56,25 +56,24 @@ export class AppConnection implements IAppConnection, IHostService {
   }
 
   private async keepConnected(): Promise<void> {
-    const { url, apiKey, retryDelayMs, contentTimeoutMs } = this.options;
+    const { url, apiKey, retryDelayMs } = this.options;
     const { signal } = this.stop;
     while (!signal.aborted) {
       const socket = new WebSocket(new URL("/api/hosts/connect", url), {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
-      socket.binaryType = "arraybuffer";
-      const calls = new ConnectionCalls(socket, this.handlers, contentTimeoutMs);
       const endReason = await registerAndWaitForEnd(socket, {
         ...this.options,
         logger: this.logger,
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
-          socket.addEventListener("message", ({ data }) => this.track(calls.receive(data)));
+          socket.addEventListener("message", ({ data }) =>
+            this.track(answerCall(socket, this.handlers, data)),
+          );
           this.events.emit("registered");
         },
       });
-      calls.end();
       this.registeredSocket = undefined;
       if (!signal.aborted) {
         this.logger.error(
@@ -89,8 +88,8 @@ export class AppConnection implements IAppConnection, IHostService {
     }
   }
 
-  private track(received: Promise<void>): void {
-    const tracked: Promise<unknown> = received.finally(() => this.answering.delete(tracked));
+  private track(answered: Promise<void>): void {
+    const tracked: Promise<unknown> = answered.finally(() => this.answering.delete(tracked));
     this.answering.add(tracked);
   }
 }

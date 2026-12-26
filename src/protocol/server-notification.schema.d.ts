@@ -8,27 +8,7 @@
 /**
  * A JSON-RPC 2.0 notification from the server to a host.
  */
-export type ServerNotification =
-  | {
-      jsonrpc: "2.0";
-      method: "registered";
-    }
-  | {
-      jsonrpc: "2.0";
-      method: "received";
-      params: ReceivedParams;
-    };
-
-/**
- * How much of a call's content its receiver has got, which lets the sender send more.
- */
-export interface ReceivedParams {
-  /**
-   * The `id` of the call that the content belongs to.
-   */
-  id: number;
-  /**
-   * All content of that call received so far, in bytes.
-   */
-  receivedSize: number;
-}
+export type ServerNotification = {
+  jsonrpc: "2.0";
+  method: "registered";
+};

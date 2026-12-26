@@ -7,7 +7,7 @@ import { createConnectionContainer } from "./connection-container.ts";
 const container = createConnectionContainer(
   process.argv[2] ?? "",
   new JsonLogger("info", process.stdout),
-  { registrationTimeoutMs: 5_000, contentTimeoutMs: 5_000 },
+  5_000,
 );
 container.get<IAppConnection>(IAppConnection).handle("deleteFile", async () => {
   throw new Error("The handler is broken");

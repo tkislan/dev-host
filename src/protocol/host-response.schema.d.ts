@@ -64,7 +64,7 @@ export interface DirectoryEntry {
  */
 export interface ReadFileResult {
   /**
-   * How many bytes of content follow.
+   * The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.
    */
-  contentSize: number;
+  content: string;
 }

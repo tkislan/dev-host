@@ -11,8 +11,8 @@ sends against the app's schema with `typebox`. `vscode-jsonrpc` was never added.
 
 Now the app makes its first calls, on the machine's files
 ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
-File contents travel beside the JSON-RPC messages, in binary frames
-([pi-mission-control's 0045](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0045-send-file-contents-in-binary-frames.md)).
+File contents travel inside the JSON-RPC messages, as base64
+([pi-mission-control's 0045](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0045-send-file-contents-as-base64-in-the-json.md)).
 
 ## Decision
 
@@ -25,10 +25,9 @@ out: checking the parameters.
 
 - **`vscode-jsonrpc`, as 0004 decided.** It would hand each call to its handler, write the answers, and bring
   cancellation, which JSON-RPC doesn't define, so the app would have to implement it too. The host would still need the
-  schema check, and its own code for the binary frames and their confirmations.
+  schema check.
 
 ## Consequences
 
-- Cancelling a call would have to be built. Without it, the app can't tell the host that it has given up on a call, so
-  the host drops content that hasn't moved for 60 seconds, the app's own limit.
+- Cancelling a call would have to be built.
 - Handing each call to its handler and writing the answers, errors included, are the host's own code.

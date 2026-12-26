@@ -103,9 +103,8 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
   current state on each `registered` event: it comes again after every reconnect, and `send()` drops what is sent while
   the host isn't registered.
 - To answer the app's calls, register a handler for each method with `IAppConnection`'s `handle(method, handler)` in
-  `activate()`. It gets the typed `params` and the complete content, and returns the method's result, where a `Buffer`
-  is sent as the answer's content. It throws a `CallError` with a reason for a failure to report: any other error ends
-  the host.
+  `activate()`. It gets the call's `params`, already checked against the schema, and returns the method's `result`. It
+  throws a `CallError` with a reason for a failure to report: any other error ends the host.
 - Everything that is injected has an interface and a symbol of the same name.
 - Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
   `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may import

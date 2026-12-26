@@ -151,15 +151,13 @@
       "description": "The `result` of a `readFile` call.",
       "type": "object",
       "properties": {
-        "contentSize": {
-          "description": "How many bytes of content follow.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
+        "content": {
+          "description": "The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.",
+          "type": "string"
         }
       },
       "required": [
-        "contentSize"
+        "content"
       ]
     }
   }

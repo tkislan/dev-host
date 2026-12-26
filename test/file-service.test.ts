@@ -88,15 +88,18 @@ await test(
   "writes and reads whole files through links, and creates no parent directory",
   TIMEOUT,
   async () => {
-    const bytes = Buffer.from([0x00, 0xff, 0xfe, 0x0a]);
     symlinkSync("file", inRoot("link"));
 
-    await write(inRoot("link"), bytes);
-    assert.deepEqual(readFileSync(inRoot("file")), bytes);
-    assert.deepEqual(await call("readFile", { path: inRoot("link") }), bytes);
+    await call("writeFile", { path: inRoot("link"), content: "AP/+Cg==" });
+    assert.deepEqual(readFileSync(inRoot("file")), Buffer.from([0x00, 0xff, 0xfe, 0x0a]));
+    assert.deepEqual(await call("readFile", { path: inRoot("link") }), { content: "AP/+Cg==" });
     await write(inRoot("link"), "a");
     assert.equal(readFileSync(inRoot("file"), "utf8"), "a");
     assert(lstatSync(inRoot("link")).isSymbolicLink());
+
+    await call("writeFile", { path: inRoot("empty"), content: "" });
+    assert.equal(readFileSync(inRoot("empty"), "utf8"), "");
+    assert.deepEqual(await call("readFile", { path: inRoot("empty") }), { content: "" });
 
     await assert.rejects(write(inRoot("missing/file"), "a"), { reason: "notFound" });
     assert(!existsSync(inRoot("missing")));
@@ -128,15 +131,16 @@ await test(
   },
 );
 
-await test("reads a file of 5 MiB, and none above that", TIMEOUT, async () => {
+await test("writes and reads a file of 2 MiB, and none above that", TIMEOUT, async () => {
   const path = inRoot("file");
-  writeFileSync(path, "");
-  truncateSync(path, 5_242_880);
-  assert.equal((await call("readFile", { path })).length, 5_242_880);
+  await write(path, Buffer.alloc(2_097_152));
+  assert.equal((await call("readFile", { path })).content.length, 2_796_204);
 
-  truncateSync(path, 5_242_881);
-
+  truncateSync(path, 2_097_153);
   await assert.rejects(call("readFile", { path }), { reason: "tooLarge" });
+  const larger = inRoot("larger");
+  await assert.rejects(write(larger, Buffer.alloc(2_097_153)), { reason: "tooLarge" });
+  assert(!existsSync(larger));
 });
 
 await test("deletes a file, and a link instead of its target", TIMEOUT, async () => {
@@ -234,7 +238,7 @@ await test(
   "carries out one operation at a time, in the order of the calls, also after one that failed",
   TIMEOUT,
   async () => {
-    const large = Buffer.alloc(5_242_880, "a");
+    const large = Buffer.alloc(2_097_152, "a");
     writeFileSync(inRoot("file"), "old");
     symlinkSync("file", inRoot("link"));
 
@@ -244,7 +248,11 @@ await test(
     const last = write(inRoot("file"), "last");
 
     await assert.rejects(failed, { reason: "notFound" });
-    assert((await read).equals(large), "The read didn't follow the write before it");
+    const { content } = await read;
+    assert(
+      Buffer.from(content, "base64").equals(large),
+      "The read didn't follow the write before it",
+    );
     await Promise.all([first, last]);
     assert.equal(readFileSync(inRoot("file"), "utf8"), "last");
   },
@@ -257,14 +265,12 @@ function inRoot(name: string): string {
 function call<Method extends CallMethod>(
   method: Method,
   params: CallParams[Method],
-  content = Buffer.alloc(0),
 ): Promise<CallResults[Method]> {
   const handler = handlers[method];
   assert(handler !== undefined, `No handler for ${method}`);
-  return handler(params, content);
+  return handler(params);
 }
 
 function write(path: string, content: string | Buffer): Promise<null> {
-  const bytes = Buffer.from(content);
-  return call("writeFile", { path, contentSize: bytes.length }, bytes);
+  return call("writeFile", { path, content: Buffer.from(content).toString("base64") });
 }

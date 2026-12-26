@@ -18,11 +18,6 @@ export type HostNotification =
       jsonrpc: "2.0";
       method: "gitStatus";
       params: GitStatusReport;
-    }
-  | {
-      jsonrpc: "2.0";
-      method: "received";
-      params: ReceivedParams;
     };
 /**
  * What `HEAD` points to in a git checkout.
@@ -53,17 +48,4 @@ export interface GitStatusReport {
    * Null when the host's folder isn't in a git repository.
    */
   status: GitStatus | null;
-}
-/**
- * How much of a call's content its receiver has got, which lets the sender send more.
- */
-export interface ReceivedParams {
-  /**
-   * The `id` of the call that the content belongs to.
-   */
-  id: number;
-  /**
-   * All content of that call received so far, in bytes.
-   */
-  receivedSize: number;
 }

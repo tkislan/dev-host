@@ -44,7 +44,7 @@ function isServerRequest(message: unknown): message is ServerRequest {
   return requestValidator.Check(message);
 }
 
-// typebox doesn't check the `uint32` format, and no other number fits the 4 bytes of a content frame.
+// typebox doesn't check the `uint32` format, which an answer's `id` has to have.
 function hasCallId(message: unknown): message is { id: number } {
   return (
     typeof message === "object" &&

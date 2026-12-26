@@ -1,10 +1,11 @@
 import type { EventEmitter } from "node:events";
 import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
-import type { DirectoryListing, FailureReason } from "../protocol/host-response.schema.d.ts";
+import type {
+  DirectoryListing,
+  FailureReason,
+  ReadFileResult,
+} from "../protocol/host-response.schema.d.ts";
 import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
-
-/** The largest content of a call or an answer, and the largest text answer. */
-export const MAX_CONTENT_BYTES = 5 * 1024 * 1024;
 
 export interface IConnectionOptions {
   url: URL;
@@ -13,28 +14,23 @@ export interface IConnectionOptions {
   /** How long the server has to confirm the registration, from the start of a connection attempt. */
   registrationTimeoutMs: number;
   retryDelayMs: number;
-  /** How long content may wait for its next piece, or for a confirmation, before the host drops it. */
-  contentTimeoutMs: number;
 }
 export const IConnectionOptions = Symbol("IConnectionOptions");
 
 export type CallMethod = ServerRequest["method"];
 export type CallParams = { [Request in ServerRequest as Request["method"]]: Request["params"] };
 
-/** A `Buffer` is sent as the answer's content, anything else as its `result`. */
 export interface CallResults {
   listDirectory: DirectoryListing;
-  readFile: Buffer;
+  readFile: ReadFileResult;
   writeFile: null;
   deleteFile: null;
   createDirectory: null;
   deleteDirectory: null;
 }
 
-/** `content` is what the call carried, and empty for a method without content. */
 export type CallHandler<Method extends CallMethod> = (
   params: CallParams[Method],
-  content: Buffer,
 ) => Promise<CallResults[Method]>;
 
 export type CallHandlers = { [Method in CallMethod]?: CallHandler<Method> };

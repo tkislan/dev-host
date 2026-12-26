@@ -1,7 +1,7 @@
 # Node's file functions
 
-Tried on 2026-12-25 on Linux x64 with Node 22.19.0 and 26.15.0, in small programs that used `node:fs/promises`. Where no
-version is named, both did the same.
+Tried on 2026-12-25 on Linux x64 with Node 22.19.0 and 26.15.0, in small programs that used `node:fs/promises` and
+`Buffer`. Where no version is named, both did the same.
 
 ## Creating and deleting
 
@@ -36,6 +36,14 @@ version is named, both did the same.
   first bytes, or all of it. With 200 bytes, it got nothing or all of it.
 - **A file in `/proc` can be a regular file of size 0 and still have content.** `stat` gave 0 for `/proc/cpuinfo`, and
   `readFile` got 27,699 bytes, so a size check before reading doesn't limit how much such a file returns.
+
+## Contents in base64
+
+- **`Buffer.from(text, "base64")` skips characters that aren't base64** instead of failing: `YW*Jj!` decodes to `abc`.
+  The host doesn't check for them, because the app encodes with a library.
+- **The length of a base64 text doesn't tell the exact size of its content.** 2 MiB and 2 MiB + 1 byte both take
+  2,796,204 characters. `Buffer.byteLength(text, "base64")` tells them apart without decoding, from the length and the
+  padding. It counts characters that aren't base64 too: 4 for `YW*Jj!`.
 
 ## FIFOs
 

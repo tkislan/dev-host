@@ -50,30 +50,6 @@
         "jsonrpc",
         "params"
       ]
-    },
-    {
-      "description": "Confirms a piece of a `writeFile` call's content, which the host got from the server.",
-      "type": "object",
-      "properties": {
-        "jsonrpc": {
-          "type": "string",
-          "enum": [
-            "2.0"
-          ]
-        },
-        "method": {
-          "type": "string",
-          "const": "received"
-        },
-        "params": {
-          "$ref": "#/$defs/ReceivedParams"
-        }
-      },
-      "required": [
-        "method",
-        "jsonrpc",
-        "params"
-      ]
     }
   ],
   "$defs": {
@@ -148,28 +124,6 @@
       },
       "required": [
         "status"
-      ]
-    },
-    "ReceivedParams": {
-      "description": "How much of a call's content its receiver has got, which lets the sender send more.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "description": "The `id` of the call that the content belongs to.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        },
-        "receivedSize": {
-          "description": "All content of that call received so far, in bytes.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
-        }
-      },
-      "required": [
-        "id",
-        "receivedSize"
       ]
     },
     "Registration": {

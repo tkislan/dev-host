@@ -8,7 +8,7 @@ export const REGISTRATION = { name: "build-box", hostname: "ip-10-0-0-1" };
 export function createConnectionContainer(
   url: string,
   logger: ILogger,
-  timeouts: Pick<IConnectionOptions, "registrationTimeoutMs" | "contentTimeoutMs">,
+  registrationTimeoutMs: number,
 ): Container {
   const container = new Container({ defaultScope: "Singleton" });
   container.bind<ILogger>(ILogger).toConstantValue(logger);
@@ -16,7 +16,7 @@ export function createConnectionContainer(
     url: new URL(url),
     apiKey: "key-1",
     registration: REGISTRATION,
-    ...timeouts,
+    registrationTimeoutMs,
     retryDelayMs: 10,
   });
   container.load(connectionModule);

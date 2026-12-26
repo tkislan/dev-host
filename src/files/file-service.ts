@@ -14,7 +14,6 @@ import { hasCode } from "../common/has-code.ts";
 import type { IHostService } from "../common/types.ts";
 import {
   CallError,
-  MAX_CONTENT_BYTES,
   type CallHandler,
   type CallMethod,
   type IAppConnection,
@@ -23,7 +22,11 @@ import type {
   DirectoryListing,
   EntryKind,
   FailureReason,
+  ReadFileResult,
 } from "../protocol/host-response.schema.d.ts";
+
+// The app has the same limit.
+const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
 
 const REASONS = new Map<string, FailureReason>([
   ["ENOENT", "notFound"],
@@ -36,8 +39,8 @@ const REASONS = new Map<string, FailureReason>([
 ]);
 
 /**
- * Carries out the server's file operations one at a time, in the order their handlers are called, because two writes to
- * a file at once can leave a mix of both.
+ * Carries out the server's file operations one at a time, in the order of the calls, because two writes to a file at
+ * once can leave a mix of both.
  */
 export class FileService implements IHostService {
   private readonly app: IAppConnection;
@@ -48,9 +51,9 @@ export class FileService implements IHostService {
   }
 
   activate(): void {
-    this.handle("listDirectory", ({ path }) => listEntries(path));
+    this.handle("listDirectory", ({ path }) => listDirectory(path));
     this.handle("readFile", ({ path }) => readRegularFile(path));
-    this.handle("writeFile", ({ path }, content) => writeRegularFile(path, content));
+    this.handle("writeFile", ({ path, content }) => writeRegularFile(path, content));
     this.handle("deleteFile", async ({ path }) => {
       await unlink(path);
       return null;
@@ -59,7 +62,7 @@ export class FileService implements IHostService {
       await mkdir(path, { recursive });
       return null;
     });
-    this.handle("deleteDirectory", ({ path, recursive }) => removeDirectory(path, recursive));
+    this.handle("deleteDirectory", ({ path, recursive }) => deleteDirectory(path, recursive));
   }
 
   async dispose(): Promise<void> {
@@ -67,9 +70,7 @@ export class FileService implements IHostService {
   }
 
   private handle<Method extends CallMethod>(method: Method, operation: CallHandler<Method>): void {
-    this.app.handle(method, (params, content) =>
-      this.inTurn(() => withReason(() => operation(params, content))),
-    );
+    this.app.handle(method, (params) => this.inTurn(() => withReason(() => operation(params))));
   }
 
   private inTurn<Result>(operation: () => Promise<Result>): Promise<Result> {
@@ -93,7 +94,7 @@ async function withReason<Result>(operation: () => Promise<Result>): Promise<Res
   }
 }
 
-async function listEntries(path: string): Promise<DirectoryListing> {
+async function listDirectory(path: string): Promise<DirectoryListing> {
   const entries = await readdir(path, { withFileTypes: true });
   return { entries: entries.map((entry) => ({ name: entry.name, type: kindOf(entry) })) };
 }
@@ -108,16 +109,19 @@ function kindOf(entry: Dirent): EntryKind {
   return entry.isSymbolicLink() ? "symlink" : "other";
 }
 
-async function readRegularFile(path: string): Promise<Buffer> {
+async function readRegularFile(path: string): Promise<ReadFileResult> {
   const stats = await stat(path);
   assertRegularFile(stats, path);
   if (stats.size > MAX_CONTENT_BYTES) {
-    throw new CallError("tooLarge", `${path} is above 5 MiB`);
+    throw new CallError("tooLarge", `${path} is above 2 MiB`);
   }
-  return await readFile(path);
+  return { content: await readFile(path, "base64") };
 }
 
-async function writeRegularFile(path: string, content: Buffer): Promise<null> {
+async function writeRegularFile(path: string, content: string): Promise<null> {
+  if (Buffer.byteLength(content, "base64") > MAX_CONTENT_BYTES) {
+    throw new CallError("tooLarge", "The content is above 2 MiB");
+  }
   const stats = await stat(path).catch((error: unknown) => {
     if (hasCode(error, "ENOENT")) {
       return undefined;
@@ -127,7 +131,7 @@ async function writeRegularFile(path: string, content: Buffer): Promise<null> {
   if (stats !== undefined) {
     assertRegularFile(stats, path);
   }
-  await writeFile(path, content);
+  await writeFile(path, Buffer.from(content, "base64"));
   return null;
 }
 
@@ -138,7 +142,7 @@ function assertRegularFile(stats: Stats, path: string): void {
   }
 }
 
-async function removeDirectory(path: string, recursive: boolean): Promise<null> {
+async function deleteDirectory(path: string, recursive: boolean): Promise<null> {
   // With a `/` at the end, `lstat` follows a link.
   const directory = path.replace(/(?<=[^/])\/+$/, "");
   const stats = await lstat(directory);

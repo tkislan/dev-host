@@ -8,8 +8,6 @@ import { readSettings, type Settings } from "./settings.ts";
 const RETRY_DELAY_MS = 5_000;
 // As long as the server waits for `register`.
 const REGISTRATION_TIMEOUT_MS = 10_000;
-// As long as the app waits for a call that makes no progress.
-const CONTENT_TIMEOUT_MS = 60_000;
 
 // Without an `error` listener, writing a log line to a closed pipe or terminal ends the host.
 process.stdout.on("error", () => {});
@@ -39,7 +37,6 @@ const container = createContainer({
     registration: { name: settings.name, hostname: machine },
     registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
     retryDelayMs: RETRY_DELAY_MS,
-    contentTimeoutMs: CONTENT_TIMEOUT_MS,
   },
 });
 const services = startServices(container, IHostService);

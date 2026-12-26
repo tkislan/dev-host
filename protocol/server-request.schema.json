@@ -34,7 +34,7 @@
       ]
     },
     {
-      "description": "Answered with a `ReadFileResult`, then the content.",
+      "description": "Answered with a `ReadFileResult`.",
       "type": "object",
       "properties": {
         "id": {
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "description": "Followed by the content, and answered with `null`.",
+      "description": "Answered with `null`.",
       "type": "object",
       "properties": {
         "id": {
@@ -219,11 +219,9 @@
       "description": "The `params` of a `writeFile` call.",
       "type": "object",
       "properties": {
-        "contentSize": {
-          "description": "How many bytes of content follow.",
-          "type": "integer",
-          "format": "uint32",
-          "minimum": 0
+        "content": {
+          "description": "The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.",
+          "type": "string"
         },
         "path": {
           "type": "string"
@@ -231,7 +229,7 @@
       },
       "required": [
         "path",
-        "contentSize"
+        "content"
       ]
     }
   }
