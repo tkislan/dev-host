@@ -1,6 +1,6 @@
 # 0004: Speak JSON-RPC through vscode-jsonrpc
 
-- Status: Accepted
+- Status: Superseded by [0011](0011-answer-calls-with-our-own-code.md)
 - Date: 2026-12-21
 
 ## Context

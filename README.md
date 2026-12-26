@@ -3,10 +3,12 @@
 Runs [Pi](https://pi.dev) sessions headless on a machine, controlled from
 [Pi Mission Control](https://github.com/tkislan/pi-mission-control). For now it runs no sessions. It connects to the
 app and sends it the branch and commit of the git checkout it was started in, and the app lists the machine as online.
+The app can also list, read, write and delete files and directories on the machine.
 
 ## Start it
 
-It needs Node 22.19 or later, and an API key of the app in a file outside any checkout:
+It needs Node 22.19 or later, and an API key of the app. Whoever has that key can read, change and delete every file
+that the host's user can, so keep it in a file outside any checkout:
 
 ```sh
 mkdir -p ~/.config/dev-host

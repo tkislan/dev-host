@@ -2,23 +2,30 @@ import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
+import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type { IAppConnection, IConnectionOptions } from "./types.ts";
+import type { IAppConnection, IConnectionOptions, IFilesHandler } from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
-/** Keeps the host connected and registered. `dispose()` finishes even if the server never answers the close. */
+/**
+ * Keeps the host connected and registered. `dispose()` waits for the handlers that still run, but not for a server that
+ * never answers the close.
+ */
 export class AppConnection implements IAppConnection, IHostService {
   readonly events = new EventEmitter<{ registered: [] }>();
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
+  private readonly files: IFilesHandler;
   private readonly stop = new AbortController();
+  private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
   private stopped: Promise<void> | undefined;
 
-  constructor(options: IConnectionOptions, logger: ILogger) {
+  constructor(options: IConnectionOptions, logger: ILogger, files: IFilesHandler) {
     this.options = options;
     this.logger = logger;
+    this.files = files;
   }
 
   activate(): void {
@@ -28,6 +35,7 @@ export class AppConnection implements IAppConnection, IHostService {
   async dispose(): Promise<void> {
     this.stop.abort();
     await this.stopped;
+    await Promise.all(this.answering);
   }
 
   send(message: HostNotification): void {
@@ -49,6 +57,9 @@ export class AppConnection implements IAppConnection, IHostService {
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
+          socket.addEventListener("message", ({ data }) =>
+            this.track(answerCall(socket, this.files, data)),
+          );
           this.events.emit("registered");
         },
       });
@@ -64,6 +75,11 @@ export class AppConnection implements IAppConnection, IHostService {
         });
       }
     }
+  }
+
+  private track(answered: Promise<void>): void {
+    const tracked: Promise<unknown> = answered.finally(() => this.answering.delete(tracked));
+    this.answering.add(tracked);
   }
 }
 

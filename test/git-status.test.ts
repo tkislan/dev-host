@@ -13,7 +13,7 @@ import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
 const TIMEOUT = { timeout: 10_000 };
-const WAIT_MS = 5_000;
+const WAIT_LIMIT_MS = 5_000;
 const IDENTITY = { name: "Test", email: "test@example.invalid" };
 // An inherited GIT_DIR would point git at another repository.
 const GIT_ENVIRONMENT = {
@@ -31,6 +31,7 @@ let checkout: string;
 let logger: ReturnType<typeof fakeLogger>;
 let events: IAppConnection["events"];
 let send: Mock<IAppConnection["send"]>;
+let app: IAppConnection;
 let reporter: GitStatusReporter;
 
 beforeEach(() => {
@@ -40,7 +41,8 @@ beforeEach(() => {
   logger = fakeLogger();
   events = new EventEmitter();
   send = mock.fn<IAppConnection["send"]>();
-  reporter = new GitStatusReporter({ directory: checkout }, { events, send }, logger);
+  app = { events, send };
+  reporter = new GitStatusReporter({ directory: checkout }, app, logger);
 });
 
 afterEach(() => {
@@ -72,7 +74,7 @@ await test(
     for (const cleanup of [["gc"], ["pack-refs", "--all"]]) {
       reads.mock.resetCalls();
       git(checkout, ...cleanup);
-      await until(() => reads.mock.callCount() >= 2, `a read after git ${cleanup[0]}`);
+      await waitFor(() => reads.mock.callCount() >= 2, `a read after git ${cleanup[0]}`);
 
       status = await sentAfter(`a commit after git ${cleanup[0]}`, () => {
         commitWithLibrary(checkout);
@@ -103,7 +105,7 @@ await test(
     commit(checkout);
     const worktree = join(root, "worktree");
     git(checkout, "worktree", "add", "--quiet", "-b", "c/d", worktree);
-    reporter = new GitStatusReporter({ directory: worktree }, { events, send }, logger);
+    reporter = new GitStatusReporter({ directory: worktree }, app, logger);
     reporter.activate();
 
     let status = await sentAfter("a commit in the worktree", () => {
@@ -160,13 +162,13 @@ await test(
   async () => {
     reporter.activate();
     commit(checkout);
-    await until(() => countActive("Timeout") > 0, "the commit to start settling");
+    await waitFor(() => countActive("Timeout") > 0, "the commit to start settling");
 
     reporter.dispose();
 
     assert.equal(countActive("Timeout"), 0);
     assert.equal(events.listenerCount("registered"), 0);
-    await until(() => countActive("FSEventWrap") === 0, "the file watches to end");
+    await waitFor(() => countActive("FSEventWrap") === 0, "the file watches to end");
   },
 );
 
@@ -203,7 +205,7 @@ function headOf(directory: string): string {
 async function sentAfter(what: string, change: () => void): Promise<GitStatus | null> {
   const before = send.mock.callCount();
   change();
-  await until(() => send.mock.callCount() > before, `a status after ${what}`);
+  await waitFor(() => send.mock.callCount() > before, `a status after ${what}`);
   return lastSent();
 }
 
@@ -220,8 +222,8 @@ function lastSent(): GitStatus | null {
   return message.params.status;
 }
 
-async function until(condition: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + WAIT_MS;
+async function waitFor(condition: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + WAIT_LIMIT_MS;
   while (!condition()) {
     assert(Date.now() < deadline, `Timed out waiting for ${what}`);
     await delay(10);

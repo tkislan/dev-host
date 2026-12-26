@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostResponse",
+  "description": "A host's answer to the `ServerRequest` with the same `id`.",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/CallError"
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "result": {
+          "description": "To be read as the type that belongs to the call's method.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DirectoryListing"
+            },
+            {
+              "$ref": "#/$defs/ReadFileResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ]
+    }
+  ],
+  "$defs": {
+    "CallError": {
+      "description": "The JSON-RPC error object of a failed call.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "1 for a failed file operation, -32601 for a call that is unknown or doesn't match the schema.",
+          "type": "integer",
+          "format": "int32"
+        },
+        "data": {
+          "description": "Why a file operation failed.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FailureReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "DirectoryEntry": {
+      "description": "One entry of a directory.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/EntryKind"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "DirectoryListing": {
+      "description": "The entries of a directory.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DirectoryEntry"
+          }
+        }
+      },
+      "required": [
+        "entries"
+      ]
+    },
+    "EntryKind": {
+      "description": "What a directory entry is, without following a symlink.",
+      "type": "string",
+      "enum": [
+        "file",
+        "directory",
+        "symlink",
+        "other"
+      ]
+    },
+    "FailureReason": {
+      "description": "The `data` of a failed file operation's error.",
+      "type": "string",
+      "enum": [
+        "notFound",
+        "alreadyExists",
+        "notEmpty",
+        "wrongType",
+        "permissionDenied",
+        "tooLarge",
+        "other"
+      ]
+    },
+    "ReadFileResult": {
+      "description": "The `result` of a `readFile` call.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ]
+    }
+  }
+}

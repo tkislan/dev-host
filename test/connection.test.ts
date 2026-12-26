@@ -1,10 +1,9 @@
 import { Repository } from "@napi-rs/simple-git";
-import { Container } from "inversify";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,11 +11,16 @@ import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Compile } from "typebox/compile";
+import hostResponseSchema from "../protocol/host-response.schema.json" with { type: "json" };
 import { startServices } from "../src/common/start-services.ts";
 import { IHostService, ILogger } from "../src/common/types.ts";
-import { connectionModule } from "../src/connection/service-registry.ts";
-import { IAppConnection, IConnectionOptions } from "../src/connection/types.ts";
+import { FailedOperation, IAppConnection, type IFilesHandler } from "../src/connection/types.ts";
+import { FileService } from "../src/files/file-service.ts";
 import type { GitStatus, HostNotification } from "../src/protocol/host-notification.schema.d.ts";
+import type { HostResponse } from "../src/protocol/host-response.schema.d.ts";
+import { createConnectionContainer, REGISTRATION } from "./connection-container.ts";
+import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
@@ -29,15 +33,18 @@ const NAME_TAKEN_CLOSE_FRAME = Buffer.from([
 ]);
 
 const TEXT = 0x1;
+const BINARY = 0x2;
 const CLOSE = 0x8;
 const PING = 0x9;
 const PONG = 0xa;
 
 const REGISTERED = JSON.stringify({ jsonrpc: "2.0", method: "registered" });
-const REGISTRATION = { name: "build-box", hostname: "ip-10-0-0-1" };
 const REGISTER = { jsonrpc: "2.0", method: "register", params: REGISTRATION };
 
 const TIMEOUT = { timeout: 10_000 };
+const LARGEST_ID = 4_294_967_295;
+
+const responseValidator = Compile(hostResponseSchema);
 
 interface Handshake {
   request: IncomingMessage;
@@ -72,7 +79,11 @@ await test(
     const handshakes = t.mock.fn();
     server.on("upgrade", handshakes);
     const registrationTimeoutMs = 500;
-    const { connection, services } = startConnection(logger, registrationTimeoutMs);
+    const { connection, services } = startConnection(
+      logger,
+      registrationTimeoutMs,
+      fakeFilesHandler(),
+    );
     t.after(() => services.dispose());
     const unborn = gitStatusMessage({ head: "unborn" });
     const registered = t.mock.fn(() => connection.send(unborn));
@@ -132,7 +143,7 @@ await test(
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
-    const { services } = startConnection(logger, 500);
+    const { services } = startConnection(logger, 500, fakeFilesHandler());
     t.after(() => services.dispose());
 
     await nextHandshake();
@@ -156,6 +167,140 @@ await test(
 );
 
 await test(
+  "answers with the reason of a failed call, with -32601 for a call it can't carry out, and not at all without a usable id or to a binary message",
+  TIMEOUT,
+  async (t) => {
+    const { socket } = await startRegistered(
+      t,
+      fakeFilesHandler({
+        readFile: async () => {
+          throw new FailedOperation("notFound", "There is no such file");
+        },
+      }),
+    );
+
+    sendCall(socket, LARGEST_ID, "readFile", { path: "missing" });
+    assert.deepEqual(await receiveMessage(socket), {
+      jsonrpc: "2.0",
+      id: LARGEST_ID,
+      error: { code: 1, message: "There is no such file", data: "notFound" },
+    });
+    sendCall(socket, LARGEST_ID + 1, "readFile", { path: "missing" });
+    const binary = { jsonrpc: "2.0", id: 1, method: "readFile", params: { path: "missing" } };
+    sendFrame(socket, BINARY, JSON.stringify(binary));
+    sendFrame(socket, TEXT, "null");
+    sendCall(socket, 2, "renameFile", { path: "a" });
+    assert.deepEqual(await receiveError(socket), { id: 2, code: -32601, data: undefined });
+    sendCall(socket, 3, "writeFile", { path: "without-content" });
+    assert.deepEqual(await receiveError(socket), { id: 3, code: -32601, data: undefined });
+    await assertNothingSent(socket);
+  },
+);
+
+await test("takes and gives a file of 2 MiB in one message each", TIMEOUT, async (t) => {
+  const path = join(temporaryDirectory(t), "file");
+  const { socket } = await startRegistered(t, new FileService());
+  const content = Buffer.alloc(2_097_152, 0xff).toString("base64");
+
+  sendCall(socket, 1, "writeFile", { path, content });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 1, result: null });
+  sendCall(socket, 2, "readFile", { path });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: { content } });
+});
+
+await test("carries out each call with the function of its own name", TIMEOUT, async (t) => {
+  const folder = join(temporaryDirectory(t), "folder");
+  const file = join(folder, "file");
+  const { socket } = await startRegistered(t, new FileService());
+
+  sendCall(socket, 1, "createDirectory", { path: folder, recursive: false });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 1, result: null });
+  sendCall(socket, 2, "writeFile", { path: file, content: "dGV4dA==" });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: null });
+  sendCall(socket, 3, "listDirectory", { path: folder });
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 3,
+    result: { entries: [{ name: "file", type: "file" }] },
+  });
+  sendCall(socket, 4, "readFile", { path: file });
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 4,
+    result: { content: "dGV4dA==" },
+  });
+  sendCall(socket, 5, "deleteFile", { path: file });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 5, result: null });
+  sendCall(socket, 6, "deleteDirectory", { path: folder, recursive: false });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 6, result: null });
+  assert(!existsSync(folder));
+});
+
+await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (t) => {
+  const { socket } = await startRegistered(
+    t,
+    fakeFilesHandler({
+      listDirectory: async () => ({
+        entries: [{ name: "é".repeat(2_097_152), type: "file" }],
+      }),
+    }),
+  );
+
+  sendCall(socket, 1, "listDirectory", { path: "huge" });
+
+  assert.deepEqual(await receiveError(socket), { id: 1, code: 1, data: "tooLarge" });
+  await assertNothingSent(socket);
+});
+
+await test(
+  "drops the answer of a handler that finishes after its connection has ended",
+  TIMEOUT,
+  async (t) => {
+    const started = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<null>();
+    t.after(() => finished.resolve(null));
+    const { socket } = await startRegistered(
+      t,
+      fakeFilesHandler({
+        deleteFile: async ({ path }) => {
+          if (path !== "slow") {
+            return null;
+          }
+          started.resolve();
+          return finished.promise;
+        },
+      }),
+    );
+    sendCall(socket, 1, "deleteFile", { path: "slow" });
+    await started.promise;
+
+    socket.destroy();
+    const next = await nextRegistration();
+    await assertNothingSent(next);
+    finished.resolve(null);
+    sendCall(next, 2, "deleteFile", { path: "quick" });
+
+    assert.deepEqual(await receiveMessage(next), { jsonrpc: "2.0", id: 2, result: null });
+    await assertNothingSent(next);
+  },
+);
+
+await test(
+  "ends the host with exit code 1 when a handler throws an error that isn't a FailedOperation",
+  TIMEOUT,
+  async (t) => {
+    const script = join(import.meta.dirname, "start-failing-handler.ts");
+    const host = spawn(process.execPath, [script, url], { stdio: "ignore" });
+    t.after(() => host.kill("SIGKILL"));
+    const socket = await nextRegistration();
+
+    sendCall(socket, 1, "deleteFile", { path: "a" });
+
+    assert.deepEqual(await once(host, "exit", { signal: AbortSignal.timeout(5_000) }), [1, null]);
+  },
+);
+
+await test(
   "logs only from the level it is given, and exits with code 0 after SIGINT though the server never answers the close",
   TIMEOUT,
   async (t) => {
@@ -173,7 +318,7 @@ await test(
 );
 
 await test(
-  "sends the checkout's git status, and exits with code 0 after SIGTERM",
+  "sends the checkout's git status, lists the folder it was started in, and exits with code 0 after SIGTERM",
   TIMEOUT,
   async (t) => {
     const directory = temporaryDirectory(t);
@@ -181,6 +326,17 @@ await test(
     const { host, socket } = await startHost(t, directory);
     const output = text(host.stdout);
     assert.deepEqual(await confirmRegistration(socket), gitStatusMessage({ head: "unborn" }));
+    sendCall(socket, 1, "listDirectory", { path: "." });
+    assert.deepEqual(await receiveMessage(socket), {
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        entries: [
+          { name: ".git", type: "directory" },
+          { name: "api-key", type: "file" },
+        ],
+      },
+    });
 
     host.kill("SIGTERM");
     assert.equal((await receiveFrame(socket)).opcode, CLOSE);
@@ -227,19 +383,24 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   return { host, socket: handshake.socket };
 }
 
-function startConnection(logger: ILogger, registrationTimeoutMs: number) {
-  const container = new Container({ defaultScope: "Singleton" });
-  container.bind<ILogger>(ILogger).toConstantValue(logger);
-  container.bind<IConnectionOptions>(IConnectionOptions).toConstantValue({
-    url: new URL(url),
-    apiKey: "key-1",
-    registration: REGISTRATION,
-    registrationTimeoutMs,
-    retryDelayMs: 10,
-  });
-  container.load(connectionModule);
+function startConnection(logger: ILogger, registrationTimeoutMs: number, files: IFilesHandler) {
+  const container = createConnectionContainer(url, logger, registrationTimeoutMs, files);
   const connection = container.get<IAppConnection>(IAppConnection);
   return { connection, services: startServices(container, IHostService) };
+}
+
+async function startRegistered(t: TestContext, files: IFilesHandler) {
+  const { services } = startConnection(fakeLogger(), 5_000, files);
+  t.after(() => services.dispose(), TIMEOUT);
+  return { socket: await nextRegistration() };
+}
+
+async function nextRegistration(): Promise<Duplex> {
+  const handshake = await nextHandshake();
+  accept(handshake);
+  await receiveMessage(handshake.socket);
+  sendFrame(handshake.socket, TEXT, REGISTERED);
+  return handshake.socket;
 }
 
 function gitStatusMessage(status: GitStatus | null): HostNotification {
@@ -265,10 +426,29 @@ function accept({ request, socket }: Handshake): void {
   );
 }
 
-/** Takes a payload of less than 126 bytes. */
 function sendFrame(socket: Duplex, opcode: number, payload: string): void {
   const data = Buffer.from(payload);
-  socket.write(Buffer.concat([Buffer.from([0x80 | opcode, data.length]), data]));
+  socket.write(Buffer.concat([frameHeader(opcode, data.length), data]));
+}
+
+function frameHeader(opcode: number, length: number): Buffer {
+  if (length < 126) {
+    return Buffer.from([0x80 | opcode, length]);
+  }
+  const long = length > 0xffff;
+  const header = Buffer.alloc(long ? 10 : 4);
+  header.writeUInt8(0x80 | opcode, 0);
+  header.writeUInt8(long ? 127 : 126, 1);
+  if (long) {
+    header.writeBigUInt64BE(BigInt(length), 2);
+  } else {
+    header.writeUInt16BE(length, 2);
+  }
+  return header;
+}
+
+function sendCall(socket: Duplex, id: number, method: string, params: object): void {
+  sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
 }
 
 /** Node's client sends each message as one frame. */
@@ -287,19 +467,37 @@ async function receiveFrame(socket: Duplex): Promise<{ opcode: number; payload: 
 }
 
 async function receiveBytes(socket: Duplex, count: number): Promise<Buffer> {
-  let bytes: unknown = socket.read(count);
-  while (bytes === null) {
-    await once(socket, "readable");
-    bytes = socket.read(count);
+  const parts: Buffer[] = [];
+  let missing = count;
+  while (missing > 0) {
+    // `read()` gives `null` if asked for more than has arrived, and retrying on `readable` then starves the socket.
+    const part: unknown = socket.read(Math.min(missing, socket.readableLength));
+    if (part === null) {
+      await once(socket, "readable");
+    } else {
+      assert(Buffer.isBuffer(part));
+      parts.push(part);
+      missing -= part.length;
+    }
   }
-  assert(Buffer.isBuffer(bytes));
-  return bytes;
+  return Buffer.concat(parts);
 }
 
 async function receiveMessage(socket: Duplex): Promise<unknown> {
   const { opcode, payload } = await receiveFrame(socket);
   assert.equal(opcode, TEXT, `The client sent no message, but a frame with opcode ${opcode}`);
   return JSON.parse(payload.toString());
+}
+
+function isHostResponse(message: unknown): message is HostResponse {
+  return responseValidator.Check(message);
+}
+
+async function receiveError(socket: Duplex) {
+  const message = await receiveMessage(socket);
+  assert(isHostResponse(message) && "error" in message, "The client sent no error");
+  const { code, data } = message.error;
+  return { id: message.id, code, data };
 }
 
 async function confirmRegistration(socket: Duplex): Promise<unknown> {
@@ -310,8 +508,10 @@ async function confirmRegistration(socket: Duplex): Promise<unknown> {
   return message;
 }
 
-/** A client reads in order, so anything it sent about an earlier frame arrives before its answer to this ping. */
 async function assertNothingSent(socket: Duplex): Promise<void> {
-  sendFrame(socket, PING, "?");
-  assert.equal((await receiveFrame(socket)).opcode, PONG);
+  // A pong can overtake what an earlier frame makes the client send a microtask later, but a second pong can't.
+  for (let ping = 0; ping < 2; ping += 1) {
+    sendFrame(socket, PING, "?");
+    assert.equal((await receiveFrame(socket)).opcode, PONG);
+  }
 }
