@@ -84,7 +84,7 @@ function frameHeader(opcode: number, length: number): Buffer {
   return header;
 }
 
-export function sendCall(socket: Duplex, id: number, method: string, params: object): void {
+export function sendCall(socket: Duplex, id: number, method: string, params?: object): void {
   sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
 }
 

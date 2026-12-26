@@ -19,10 +19,12 @@ which made the host.
 - [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
+- [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
 
 ## Knowledge
 
-- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
+- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, project trust,
+  provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
@@ -41,8 +43,9 @@ which made the host.
 
 - Which folders may the app start sessions in? Its file operations reach every path that the host's user can
   ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
-- Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
-  minutes after each run, or warm only during runs (`streaming`)?
+- Once a session outlives its run, should it keep Pi's default cache warming (`idle`), which can make paid requests for
+  up to 30 minutes after each run, or warm only during runs (`streaming`)? For now, the host ends a session with its
+  run, and the warming with it.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).

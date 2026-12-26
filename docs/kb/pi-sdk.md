@@ -23,10 +23,11 @@ Read in the documentation and type declarations of `@earendil-works/pi-coding-ag
   methods of the session, and `AgentSessionRuntime` starts, switches, and forks sessions
   (`dist/core/agent-session.d.ts`, `docs/sdk.md`). The `uiContext` it passes has 33 methods, most of them for the
   terminal (`ExtensionUIContext` in `dist/core/extensions/types.d.ts`).
-- **Without a terminal, someone else must decide project trust.** Print, JSON, and RPC modes can't show Pi's prompt,
-  and the default setting, `ask`, then skips a folder's extensions, skills, settings, and MCP servers without telling
-  anyone. Context files such as `AGENTS.md` load either way (`docs/security.md`). An SDK host can decide through
-  `resolveProjectTrust`, passed to `DefaultResourceLoader.reload()` (`dist/core/resource-loader.d.ts`).
+- **Without a terminal, someone else must decide project trust.** The CLI's print, JSON, and RPC modes can't show Pi's
+  prompt, and the default setting, `ask`, then skips a folder's extensions, skills, settings, and MCP servers without
+  telling anyone. Context files such as `AGENTS.md` load either way (`docs/security.md`). The SDK doesn't ask and
+  doesn't skip: it trusts every folder, as seen below. An SDK host can decide through `resolveProjectTrust`, passed to
+  `DefaultResourceLoader.reload()` (`dist/core/resource-loader.d.ts`), or through `SettingsManager.create()`.
 - **Without a terminal, someone else must sign in to providers.** `/login` belongs to Pi's terminal UI and saves the
   credential in `auth.json` (`docs/subscriptions.md`). `ModelRuntime.login()` runs the same sign-in for an SDK host,
   asking and telling through an `AuthInteraction` with only `prompt()` and `notify()` (`dist/core/model-runtime.d.ts`,
@@ -58,3 +59,43 @@ Tried on 2026-12-21 with Pi 1.10.0 on Node 26.15.1, through the SDK, with [the f
 - **Each worker loads its own copy of Pi.** The process used 148 MB with one session worker, 473 MB with five, and
   864 MB with ten. Ten sessions on one thread used 179 MB.
 - **A worker gets a copy of `process.env`** made when it starts, unless the host passes it an `env` of its own.
+
+Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK, with
+[the fake model](pi-with-a-fake-model.md):
+
+- **`prompt()` finishes when the whole run has ended.** Its option `preflightResult` is called earlier: with `started`
+  once Pi has accepted the prompt, and with `handled` when an extension's `input` handler consumed it and no run starts.
+  Without a usable model or key, `prompt()` rejects and never calls it, and Pi stores nothing.
+- **Before `started`, `abort()` can have no lasting effect.** A prompt whose session was aborted earlier still ran its
+  command, unless extensions' `before_agent_start` handlers were running at that moment. Afterwards, `abort()` ends the
+  run and its shell command: the tool's result is `Command aborted`, and the last answer has the `errorMessage`
+  `This operation was aborted`.
+- **The session file doesn't exist yet at `started`.** Pi creates it when it stores the prompt, a few milliseconds
+  later. Until then only the session's own `SessionManager` has the session.
+- **When Pi can't write the session file, `prompt()` rejects after `started`.** The host doesn't catch that, so it ends
+  with exit code 1.
+- **`SettingsManager.create()` trusts every folder** unless it gets `projectTrusted: false`. A trusted folder's
+  `.pi/extensions` run inside the host's process. Untrusted, a folder's `.pi/settings.json`, `.pi/SYSTEM.md`,
+  extensions, prompt templates and skills, also those in `.agents/skills`, didn't load, and its `AGENTS.md` did. The
+  setting `defaultProjectTrust: "always"` made no difference to `projectTrusted: false`.
+- **`createAgentSession()` alone doesn't know the models that extensions register.** It found no model where
+  `createAgentSessionServices()` followed by `createAgentSessionFromServices()` found the fake one.
+- **`AgentSessionRuntime.dispose()` does more than `AgentSession.dispose()`.** It first waits for `abort()` and for the
+  extensions' `session_shutdown` handlers, and last for credentials that are being saved. Both stop the paid requests
+  that keep a prompt cache warm. The waiting for credentials and the cache were read in `dist/core/`, not tried.
+- **`SessionManager.create(folder)` and `SessionManager.list(folder)` use the same store as the CLI**, so a session that
+  `pi -p` ran in the folder is listed. With Pi's `sessionDir` setting the CLI stores its sessions elsewhere, and they
+  aren't.
+- **Two folders can share a store.** Pi names a folder's store after its path with `/` turned into `-`, so the sessions
+  of `code/a-b` are also listed and read for `code/a/b`. The CLI does the same: `pi -c` in one continued the session of
+  the other.
+- **An extension that can't be loaded doesn't stop the SDK.** The CLI exits with code 1. The SDK only records the
+  failure in `resourceLoader.getExtensions().errors`, and the session would run without the extension, so the host
+  checks that list itself.
+- **An extension's code is loaded once for each process.** After an edit, the next session still ran the old version.
+- **Pi's `httpProxy` setting had no effect.** The CLI's request to the model went to the proxy, and the host's didn't.
+- **`bindExtensions({})` binds with `mode: "print"`**, and without a `uiContext`, `ctx.hasUI` is `false`.
+- **Pi can store half of a surrogate pair**, in a prompt, in an answer's text, thinking, tool arguments and
+  `errorMessage`, and in the result of an extension's tool: it stores what it gets. `JSON.stringify` writes the half as
+  an escape such as `\ud83d`, which the app's parser refuses, so the host replaces it in every text it sends. Where the
+  built-in `bash`, `read` and `grep` cut a long line of emoji, no emoji was cut in two.

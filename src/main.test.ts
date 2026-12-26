@@ -2,11 +2,15 @@ import { Repository } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import { text } from "node:stream/consumers";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { Compile } from "typebox/compile";
+import hostResponseSchema from "../protocol/host-response.schema.json" with { type: "json" };
 import {
   accept,
   assertNothingSent,
@@ -20,9 +24,13 @@ import {
   startFakeApp,
   type FakeApp,
 } from "./connection/fake-app.ts";
+import type { HostResponse } from "./protocol/host-response.schema.d.ts";
+import { createPiEnvironment } from "./session/pi-agent-directory.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const MAIN = join(import.meta.dirname, "main.ts");
+
+const responseValidator = Compile(hostResponseSchema);
 
 let app: FakeApp;
 
@@ -78,6 +86,57 @@ await test(
   },
 );
 
+await test(
+  "runs a session in the folder it was started in, and reads and lists it",
+  TIMEOUT,
+  async (t) => {
+    const directory = temporaryDirectory(t);
+    const environment = createPiEnvironment(temporaryDirectory(t));
+    const { socket } = await startHost(t, directory, "info", environment);
+    await confirmRegistration(socket);
+
+    sendCall(socket, 1, "startSession", { prompt: "run pwd" });
+    const started = await receiveResult(socket);
+    assert("id" in started);
+    const { id } = started;
+    let transcript = await readSession(socket, id);
+    while (transcript.running) {
+      await delay(10);
+      transcript = await readSession(socket, id);
+    }
+    const output = transcript.entries.find((entry) => entry.type === "toolResult");
+    assert.equal(output?.text, `${directory}\n`);
+
+    sendCall(socket, 3, "listSessions");
+    const listed = await receiveResult(socket);
+    assert("sessions" in listed);
+    assert.deepEqual(
+      listed.sessions.map(({ modifiedAt: _modifiedAt, ...session }) => session),
+      [{ id, title: "run pwd", running: false }],
+    );
+  },
+);
+
+await test("ends the command of a running session when its terminal closes", TIMEOUT, async (t) => {
+  const directory = temporaryDirectory(t);
+  const environment = createPiEnvironment(temporaryDirectory(t));
+  const { host, socket } = await startHost(t, directory, "info", environment);
+  await confirmRegistration(socket);
+  sendCall(socket, 1, "startSession", { prompt: "run touch started; sleep 1; touch survived" });
+  await receiveResult(socket);
+  while (!existsSync(join(directory, "started"))) {
+    await delay(10);
+  }
+
+  host.kill("SIGHUP");
+  assert.equal((await receiveFrame(socket)).opcode, CLOSE);
+  socket.end();
+  assert.deepEqual(await once(host, "exit"), [0, null]);
+
+  await delay(1_200);
+  assert(!existsSync(join(directory, "survived")));
+});
+
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));
 
@@ -98,17 +157,23 @@ await test("ends the host with exit code 1, and logs the invalid setting to stdo
 });
 
 function temporaryDirectory(t: TestContext): string {
-  const directory = mkdtempSync(join(tmpdir(), "dev-host-"));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "dev-host-")));
   t.after(() => rmSync(directory, { recursive: true }));
   return directory;
 }
 
-async function startHost(t: TestContext, directory: string, logLevel = "info") {
+async function startHost(
+  t: TestContext,
+  directory: string,
+  logLevel = "info",
+  environment: NodeJS.ProcessEnv = {},
+) {
   const keyFile = join(directory, "api-key");
   writeFileSync(keyFile, "key-1");
   const host = spawn(process.execPath, [MAIN], {
     cwd: directory,
     env: {
+      ...environment,
       MISSION_CONTROL_URL: app.url,
       MISSION_CONTROL_API_KEY_FILE: keyFile,
       DEV_HOST_LOG_LEVEL: logLevel,
@@ -120,4 +185,22 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   accept(handshake);
   await receiveMessage(handshake.socket);
   return { host, socket: handshake.socket };
+}
+
+function isHostResponse(message: unknown): message is HostResponse {
+  return responseValidator.Check(message);
+}
+
+async function receiveResult(socket: Duplex) {
+  const message = await receiveMessage(socket);
+  assert(isHostResponse(message) && "result" in message, "The client sent no result");
+  assert(message.result !== null);
+  return message.result;
+}
+
+async function readSession(socket: Duplex, id: string) {
+  sendCall(socket, 2, "readSession", { id });
+  const transcript = await receiveResult(socket);
+  assert("running" in transcript);
+  return transcript;
 }

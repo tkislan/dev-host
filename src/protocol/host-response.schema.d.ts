@@ -20,10 +20,10 @@ export type HostResponse =
       /**
        * To be read as the type that belongs to the call's method.
        */
-      result: DirectoryListing | ReadFileResult | null;
+      result: DirectoryListing | ReadFileResult | StartedSession | SessionList | SessionTranscript | null;
     };
 /**
- * The `data` of a failed file operation's error.
+ * The `data` of a failed operation's error.
  */
 export type FailureReason =
   "notFound" | "alreadyExists" | "notEmpty" | "wrongType" | "permissionDenied" | "tooLarge" | "other";
@@ -31,17 +31,63 @@ export type FailureReason =
  * What a directory entry is, without following a symlink.
  */
 export type EntryKind = "file" | "directory" | "symlink" | "other";
+/**
+ * One message without its images, with Pi's ID of the entry and its time in ISO 8601.
+ */
+export type TranscriptEntry =
+  | {
+      id: string;
+      text: string;
+      timestamp: string;
+      type: "user";
+    }
+  | {
+      content: AssistantContent[];
+      /**
+       * Why the answer failed or was aborted.
+       */
+      error?: string | null;
+      id: string;
+      timestamp: string;
+      type: "assistant";
+    }
+  | {
+      id: string;
+      isError: boolean;
+      text: string;
+      timestamp: string;
+      toolCallId: string;
+      type: "toolResult";
+    };
+/**
+ * One block of an assistant's answer.
+ */
+export type AssistantContent =
+  | {
+      text: string;
+      type: "text";
+    }
+  | {
+      text: string;
+      type: "thinking";
+    }
+  | {
+      arguments: unknown;
+      id: string;
+      name: string;
+      type: "toolCall";
+    };
 
 /**
  * The JSON-RPC error object of a failed call.
  */
 export interface CallError {
   /**
-   * 1 for a failed file operation, -32601 for a call that is unknown or doesn't match the schema.
+   * 1 for a failed operation, -32601 for a call that is unknown or doesn't match the schema.
    */
   code: number;
   /**
-   * Why a file operation failed.
+   * Why the operation failed.
    */
   data?: FailureReason | null;
   message: string;
@@ -67,4 +113,53 @@ export interface ReadFileResult {
    * The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.
    */
   content: string;
+}
+/**
+ * The `result` of a `startSession` call.
+ */
+export interface StartedSession {
+  /**
+   * Pi's own ID of the session.
+   */
+  id: string;
+}
+/**
+ * The Pi sessions of the folder the host was started in, the latest activity first.
+ */
+export interface SessionList {
+  sessions: SessionSummary[];
+}
+/**
+ * One session of a list.
+ */
+export interface SessionSummary {
+  /**
+   * Pi's own ID of the session.
+   */
+  id: string;
+  /**
+   * The time of the latest activity, in ISO 8601.
+   */
+  modifiedAt: string;
+  /**
+   * Whether the host itself is running the session.
+   */
+  running: boolean;
+  /**
+   * The start of the first prompt.
+   */
+  title: string;
+}
+/**
+ * The prompts, answers and tool results of a session's current branch, as far as Pi has stored them.
+ */
+export interface SessionTranscript {
+  /**
+   * The oldest first.
+   */
+  entries: TranscriptEntry[];
+  /**
+   * Whether the host itself is running the session.
+   */
+  running: boolean;
 }

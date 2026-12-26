@@ -4,10 +4,15 @@ import type {
   DirectoryListing,
   FailureReason,
   ReadFileResult,
+  SessionList,
+  SessionTranscript,
+  StartedSession,
 } from "../protocol/host-response.schema.d.ts";
 import type {
   PathParams,
   RecursiveParams,
+  SessionParams,
+  StartSessionParams,
   WriteFileParams,
 } from "../protocol/server-request.schema.d.ts";
 
@@ -41,6 +46,15 @@ export interface IFilesHandler {
   deleteDirectory(params: RecursiveParams): Promise<null>;
 }
 export const IFilesHandler = Symbol("IFilesHandler");
+
+/** Its functions fail as those of `IFilesHandler` do. */
+export interface ISessionsHandler {
+  /** Finishes once Pi has accepted the prompt. */
+  startSession(params: StartSessionParams): Promise<StartedSession>;
+  listSessions(): Promise<SessionList>;
+  readSession(params: SessionParams): Promise<SessionTranscript>;
+}
+export const ISessionsHandler = Symbol("ISessionsHandler");
 
 export interface IAppConnection {
   /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */

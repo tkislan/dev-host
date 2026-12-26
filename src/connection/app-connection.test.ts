@@ -21,6 +21,7 @@ import {
   type FakeApp,
 } from "./fake-app.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
+import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
 import { IAppConnection } from "./types.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
@@ -141,6 +142,7 @@ function startConnection(logger: ILogger, registrationTimeoutMs: number) {
     logger,
     registrationTimeoutMs,
     fakeFilesHandler(),
+    fakeSessionsHandler(),
   );
   const connection = container.get<IAppConnection>(IAppConnection);
   return { connection, services: startServices(container, IHostService) };

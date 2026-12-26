@@ -1,14 +1,15 @@
 # dev-host
 
 Runs [Pi](https://pi.dev) sessions headless on a machine, controlled from
-[Pi Mission Control](https://github.com/tkislan/pi-mission-control). For now it runs no sessions. It connects to the
-app and sends it the branch and commit of the git checkout it was started in, and the app lists the machine as online.
-The app can also list, read, write and delete files and directories on the machine.
+[Pi Mission Control](https://github.com/tkislan/pi-mission-control). It connects to the app and sends it the branch and
+commit of the git checkout it was started in, and the app lists the machine as online. The app can start a Pi session in
+that folder with a prompt, list the folder's sessions, and read what was said and done in each. It can also list, read,
+write and delete files and directories on the machine.
 
 ## Start it
 
-It needs Node 22.19 or later, and an API key of the app. Whoever has that key can read, change and delete every file
-that the host's user can, so keep it in a file outside any checkout:
+It needs Node 22.19 or later, and an API key of the app. Whoever has that key can run any command as the host's user,
+and read, change and delete every file that this user can, so keep it in a file outside any checkout:
 
 ```sh
 mkdir -p ~/.config/dev-host
@@ -21,7 +22,12 @@ Paste the key, press Enter and Ctrl-D, and install the dependencies, in this rep
 npm ci --omit=dev
 ```
 
-Then start the program from the checkout that it should report:
+Sessions use the model provider, the default model, the extensions and most other settings that Pi has on the machine.
+Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. No session starts while an extension fails
+to load, and an extension that you have changed needs a restart of the host. Sign in to a provider first, as the host's
+user: with `/login` in Pi, or with the provider's environment variable, such as `ANTHROPIC_API_KEY`, set for the host.
+
+Then start the program from the checkout that it should report and run sessions in:
 
 ```sh
 export MISSION_CONTROL_URL=ws://localhost:3000
@@ -32,6 +38,9 @@ node <path to dev-host>/src/main.ts
 
 `npm start` isn't for this: it runs the program in dev-host's own folder, so the host would report dev-host's checkout.
 Outside a git repository, the host reports none, and logs that it found no repository.
+
+The extensions, settings and other resources in the checkout's own `.pi` folder load only after you have trusted the
+checkout: start Pi in it and enter `/trust`.
 
 | Variable | Meaning |
 |---|---|
