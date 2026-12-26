@@ -13,7 +13,7 @@ import {
 import { hasCode } from "../common/has-code.ts";
 import type { IHostService } from "../common/types.ts";
 import {
-  CallError,
+  FailedOperation,
   type CallHandler,
   type CallMethod,
   type IAppConnection,
@@ -88,7 +88,7 @@ async function withReason<Result>(operation: () => Promise<Result>): Promise<Res
     return await operation();
   } catch (error) {
     if (error instanceof Error && "code" in error && typeof error.code === "string") {
-      throw new CallError(REASONS.get(error.code) ?? "other", error.message);
+      throw new FailedOperation(REASONS.get(error.code) ?? "other", error.message);
     }
     throw error;
   }
@@ -113,14 +113,14 @@ async function readRegularFile(path: string): Promise<ReadFileResult> {
   const stats = await stat(path);
   assertRegularFile(stats, path);
   if (stats.size > MAX_CONTENT_BYTES) {
-    throw new CallError("tooLarge", `${path} is above 2 MiB`);
+    throw new FailedOperation("tooLarge", `${path} is above 2 MiB`);
   }
   return { content: await readFile(path, "base64") };
 }
 
 async function writeRegularFile(path: string, content: string): Promise<null> {
   if (Buffer.byteLength(content, "base64") > MAX_CONTENT_BYTES) {
-    throw new CallError("tooLarge", "The content is above 2 MiB");
+    throw new FailedOperation("tooLarge", "The content is above 2 MiB");
   }
   const stats = await stat(path).catch((error: unknown) => {
     if (hasCode(error, "ENOENT")) {
@@ -138,7 +138,7 @@ async function writeRegularFile(path: string, content: string): Promise<null> {
 // Opening a FIFO blocks one of the threads that all file functions share, and the host can't exit meanwhile.
 function assertRegularFile(stats: Stats, path: string): void {
   if (!stats.isFile()) {
-    throw new CallError("wrongType", `${path} isn't a regular file`);
+    throw new FailedOperation("wrongType", `${path} isn't a regular file`);
   }
 }
 
@@ -147,7 +147,7 @@ async function deleteDirectory(path: string, recursive: boolean): Promise<null> 
   const directory = path.replace(/(?<=[^/])\/+$/, "");
   const stats = await lstat(directory);
   if (!stats.isDirectory()) {
-    throw new CallError("wrongType", `${path} isn't a directory`);
+    throw new FailedOperation("wrongType", `${path} isn't a directory`);
   }
   if (recursive) {
     await rm(directory, { recursive });

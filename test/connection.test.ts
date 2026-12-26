@@ -15,7 +15,7 @@ import { Compile } from "typebox/compile";
 import hostResponseSchema from "../protocol/host-response.schema.json" with { type: "json" };
 import { startServices } from "../src/common/start-services.ts";
 import { IHostService, ILogger } from "../src/common/types.ts";
-import { CallError, IAppConnection } from "../src/connection/types.ts";
+import { FailedOperation, IAppConnection } from "../src/connection/types.ts";
 import { FileService } from "../src/files/file-service.ts";
 import type { GitStatus, HostNotification } from "../src/protocol/host-notification.schema.d.ts";
 import type { HostResponse } from "../src/protocol/host-response.schema.d.ts";
@@ -167,7 +167,7 @@ await test(
   async (t) => {
     const { connection, socket } = await startRegistered(t);
     connection.handle("readFile", async () => {
-      throw new CallError("notFound", "There is no such file");
+      throw new FailedOperation("notFound", "There is no such file");
     });
     connection.handle("writeFile", async () => null);
 
@@ -245,7 +245,7 @@ await test(
 );
 
 await test(
-  "ends the host with exit code 1 when a handler throws an error that isn't a CallError",
+  "ends the host with exit code 1 when a handler throws an error that isn't a FailedOperation",
   TIMEOUT,
   async (t) => {
     const script = join(import.meta.dirname, "start-failing-handler.ts");

@@ -36,7 +36,7 @@ export type CallHandler<Method extends CallMethod> = (
 export type CallHandlers = { [Method in CallMethod]?: CallHandler<Method> };
 
 /** What a handler throws for a failure that the server is told about. */
-export class CallError extends Error {
+export class FailedOperation extends Error {
   readonly reason: FailureReason;
 
   constructor(reason: FailureReason, message: string) {
@@ -50,7 +50,7 @@ export interface IAppConnection {
   readonly events: EventEmitter<{ registered: [] }>;
   /** Drops the message unless the host is registered. */
   send(message: HostNotification): void;
-  /** A `CallError` from `handler` is sent to the server, and any other error ends the host. */
+  /** A `FailedOperation` from `handler` is sent to the server, and any other error ends the host. */
   handle<Method extends CallMethod>(method: Method, handler: CallHandler<Method>): void;
 }
 export const IAppConnection = Symbol("IAppConnection");

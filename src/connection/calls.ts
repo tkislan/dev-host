@@ -1,7 +1,7 @@
 import type { FailureReason, HostResponse } from "../protocol/host-response.schema.d.ts";
 import { parseCall, type IncomingCall } from "./incoming.ts";
 import {
-  CallError,
+  FailedOperation,
   type CallHandlers,
   type CallMethod,
   type CallParams,
@@ -13,7 +13,10 @@ const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 const FAILED_OPERATION_CODE = 1;
 const UNKNOWN_CALL_CODE = -32601;
 
-/** Answers the call in one message's data, if there is one. Rejects with a handler's error that isn't a `CallError`. */
+/**
+ * Answers the call in one message's data, if there is one. Rejects with a handler's error that isn't a
+ * `FailedOperation`.
+ */
 export async function answerCall(
   socket: WebSocket,
   handlers: CallHandlers,
@@ -38,7 +41,7 @@ async function respond(
   try {
     result = request === undefined ? undefined : await runHandler(handlers, request);
   } catch (error) {
-    if (!(error instanceof CallError)) {
+    if (!(error instanceof FailedOperation)) {
       throw error;
     }
     return failure(id, error.reason, error.message);
