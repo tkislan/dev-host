@@ -28,11 +28,6 @@ jobs:
       - run: npm run format:check
       - run: npm run protocol && git add --all && git diff --cached --exit-code
       - run: npm test
-      # The oldest Node that package.json allows reports a refused WebSocket handshake differently.
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: 22.19.0
-      - run: npm test
 
   lockfile:
     runs-on: ubuntu-latest

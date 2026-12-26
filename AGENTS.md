@@ -58,9 +58,9 @@ npm run protocol   # rewrites src/protocol/, after a schema in protocol/ changed
 ```
 
 There is no build step ([0002](docs/adr/0002-run-typescript-source-without-a-build.md)). CI runs the typecheck,
-the linter, the format check, and the tests, so run them before you finish. It runs the tests on the Node version
-in `.nvmrc` and on 22.19.0, the oldest supported one. After changing a `uses:` line in `.github/workflows/`, run
-[`gh actions-lock`](https://github.com/github/gh-actions-lock), or CI fails.
+the linter, the format check, and the tests, so run them before you finish. It uses the Node version in `.nvmrc`; the
+host needs 26.9 or later ([0012](docs/adr/0012-run-on-the-machines-node.md)). After changing a `uses:` line in
+`.github/workflows/`, run [`gh actions-lock`](https://github.com/github/gh-actions-lock), or CI fails.
 
 `npm start` runs Node with `exec`, because the shell that npm starts doesn't pass SIGTERM on to it.
 

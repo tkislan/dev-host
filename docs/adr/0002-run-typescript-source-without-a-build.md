@@ -1,6 +1,7 @@
 # 0002: Run the TypeScript source without a build
 
-- Status: Accepted
+- Status: Accepted, the oldest supported Node and the version of `@types/node` superseded by
+  [0012](0012-run-on-the-machines-node.md)
 - Date: 2026-12-21
 
 ## Context

@@ -9,7 +9,7 @@ which made the host.
 ## Decisions
 
 - [0001: Keep project knowledge in `docs/`](adr/0001-project-knowledge-in-docs.md)
-- [0002: Run the TypeScript source without a build](adr/0002-run-typescript-source-without-a-build.md)
+- [0002: Run the TypeScript source without a build](adr/0002-run-typescript-source-without-a-build.md), partly superseded by 0012
 - [0003: Lint and format with oxlint and oxfmt](adr/0003-lint-and-format-with-oxlint-and-oxfmt.md)
 - [0004: Speak JSON-RPC through vscode-jsonrpc](adr/0004-speak-json-rpc-with-vscode-jsonrpc.md), superseded by 0011
 - [0005: Run sessions through Pi's SDK in a TypeScript host](adr/0005-run-sessions-through-the-pi-sdk.md), partly superseded by 0006
@@ -19,6 +19,7 @@ which made the host.
 - [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
+- [0012: Run on the machine's Node, 26.9 or later](adr/0012-run-on-the-machines-node.md)
 
 ## Knowledge
 
@@ -33,12 +34,17 @@ which made the host.
 - [Inversify](kb/inversify.md): what the typecheck misses, and child containers
 - [Writing the log to stdout](kb/stdout.md): readers that go away or hang, and exiting
 - [Node's test runner](kb/node-test.md): when a file's hooks run, and a loop that `timeout` can't end
+- [Packing the host with its own Node](kb/standalone-executable.md): what was tried, and what broke with Pi's extensions
 - [How Pi's subagents reach the app](kb/pi-subagents.md)
 - [Running Pi without a real model](kb/pi-with-a-fake-model.md)
 - [Pi behavior](kb/pi-behavior.md): subagents, stopping a run, and entries, as found through the extension API
 
 ## Open questions
 
+- How is the host installed once Node, a checkout and `npm ci` on every machine are too much to ask? An archive with its
+  own `node` worked, a single executable didn't ([what was tried](kb/standalone-executable.md)).
+- What does the host do when it is started with arguments? It ignores them, so Pi's example extension `subagent` would
+  start a second host instead of a subagent ([why](kb/pi-subagents.md)). This has to be settled before it runs sessions.
 - Which folders may the app start sessions in? Its file operations reach every path that the host's user can
   ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
 - Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
