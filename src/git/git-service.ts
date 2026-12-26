@@ -154,7 +154,8 @@ export class GitService {
         await this.git(root, ...STASH, "push", "--quiet", `--message=Changes brought to ${branch}`);
         await this.git(root, "switch", "--quiet", "--no-overwrite-ignore", "--", branch);
         if (await isStashed()) {
-          await this.git(root, ...STASH, "apply", "--quiet", "--index");
+          // With `--quiet`, git 2.56 doesn't name the files in conflict.
+          await this.git(root, ...STASH, "apply", "--index");
         }
       } catch (error) {
         await this.undoCheckout(root, head, await isStashed(), messageOf(error));
@@ -181,7 +182,7 @@ export class GitService {
       const switchBack = ["-c", "core.hooksPath=/dev/null", "switch", "--quiet"];
       await this.git(root, ...switchBack, head.isBranch ? "--" : "--detach", head.branchOrCommit);
       if (isStashed) {
-        await this.git(root, ...STASH, "pop", "--quiet", "--index");
+        await this.git(root, ...STASH, "pop", "--index");
       }
     } catch (error) {
       const failures = `The checkout failed: ${cause}\nUndoing it failed too: ${messageOf(error)}`;

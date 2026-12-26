@@ -50,7 +50,8 @@ Node 22.19.0 and 26.15.0, in new repositories without a user's or system's git c
 - **`git clean --force` skips an untracked repository, and `git restore` a submodule's new commit**, without an error.
 - `git restore --staged` fails before the first commit. `git reset -- <path>` works there.
 - **`git merge` and `git stash apply` print conflicts on stdout**, and `git commit` its "nothing to commit", also with
-  `--quiet`. A staged change that `git stash apply --index` can't apply is reported on stderr.
+  `--quiet`. A staged change that `git stash apply --index` can't apply is reported on stderr. In git 2.56.1,
+  `git stash apply --quiet` no longer prints conflicts, only "Index was not unstashed."
 
 ## Stopping git
 
