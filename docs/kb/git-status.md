@@ -2,7 +2,7 @@
 
 Seen on 2026-12-23 on Linux with git 2.43.0, gitui 0.28.1, several git libraries, Node 22.19.0 and 26.15, and
 `@napi-rs/simple-git` 1.2.0, and on 2026-12-24 on Ubuntu 24.04 with the same git, Node and library.
-`test/git-status.test.ts` covers what `src/git/git-status-reporter.ts` relies on.
+`src/git/git-status-reporter.test.ts` covers what `src/git/git-status-reporter.ts` relies on.
 
 ## Git's files
 

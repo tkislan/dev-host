@@ -9,7 +9,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --test \"src/**/*.test.ts\"",
     "protocol": "rm -rf src/protocol && json2ts --no-additionalProperties --input protocol --output src/protocol"
   },
   "dependencies": {

@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { FileService } from "../src/files/file-service.ts";
+import { FileService } from "./file-service.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 

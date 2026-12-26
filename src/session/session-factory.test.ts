@@ -2,10 +2,10 @@ import { Container, ContainerModule } from "inversify";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { IHostService, ILogger, type ILifecycle } from "../src/common/types.ts";
-import { SessionFactory } from "../src/session/session-factory.ts";
-import { ISessionOptions, ISessionService } from "../src/session/types.ts";
-import { fakeLogger } from "./fake-logger.ts";
+import { IHostService, ILogger, type ILifecycle } from "../common/types.ts";
+import { SessionFactory } from "./session-factory.ts";
+import { ISessionOptions, ISessionService } from "./types.ts";
+import { fakeLogger } from "../common/fake-logger.ts";
 
 await test("ending a session leaves the other sessions and the host's services running", async () => {
   const logger = fakeLogger();
