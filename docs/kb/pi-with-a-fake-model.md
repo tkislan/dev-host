@@ -27,4 +27,12 @@ export default (pi) => pi.registerProvider(faux.provider);
   `model: faux.getModel()`, `SettingsManager.inMemory()`, and `SessionManager.inMemory(cwd)` to
   `createAgentSession()`. `PI_OFFLINE=1` and a `PI_CODING_AGENT_DIR` of its own still apply. Tried on 2026-12-21
   with Pi 1.10.0 on Node 26.15.1, with three sessions at once.
+- In an extension that Pi loads from a file, importing `@earendil-works/pi-ai/providers/faux` fails with `Cannot find
+  module '…/pi-ai-extension-view.js/providers/faux'`. The path of the file works, as in `test/fake-model.ts`:
+  `../node_modules/@earendil-works/pi-ai/dist/providers/faux.js`. Seen on 2026-12-26 with Pi 1.12.0, through the SDK and
+  with the CLI's `-e`.
+- Give the extension's provider a made-up key in `auth.json`, as `test/pi-agent-directory.ts` does. Without one, Pi
+  1.12.0 missed the extension's model in 28 of 150 starts through the SDK on Node 26.15.0, and in 5 of 150 on 22.19.0,
+  and `prompt()` rejected with `No API key found for the selected model.` With the key, all 300 starts found it. Seen on
+  2026-12-26.
 - Compaction refuses a short session unless `compaction.keepRecentTokens` is lowered in `settings.json`.

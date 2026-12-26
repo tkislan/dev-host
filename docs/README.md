@@ -19,10 +19,12 @@ which made the host.
 - [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
+- [0012: Load a folder's `.pi` resources only when it is trusted](adr/0012-load-a-folders-pi-resources-only-when-trusted.md)
 
 ## Knowledge
 
-- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
+- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, project trust,
+  provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
