@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -396,6 +396,26 @@ await test(
   },
 );
 
+await test("ends the command of a running session when it stops", TIMEOUT, async (t) => {
+  const directory = temporaryDirectory(t);
+  const environment = createPiEnvironment(temporaryDirectory(t));
+  const { host, socket } = await startHost(t, directory, "info", environment);
+  await confirmRegistration(socket);
+  sendCall(socket, 1, "startSession", { prompt: "run touch started; sleep 1; touch survived" });
+  await receiveResult(socket);
+  while (!existsSync(join(directory, "started"))) {
+    await delay(10);
+  }
+
+  host.kill("SIGTERM");
+  assert.equal((await receiveFrame(socket)).opcode, CLOSE);
+  socket.end();
+  assert.deepEqual(await once(host, "exit"), [0, null]);
+
+  await delay(1_200);
+  assert(!existsSync(join(directory, "survived")));
+});
+
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));
 
@@ -409,7 +429,7 @@ await test("stays connected when the reader of its output goes away", TIMEOUT, a
 });
 
 function temporaryDirectory(t: TestContext): string {
-  const directory = mkdtempSync(join(tmpdir(), "dev-host-"));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "dev-host-")));
   t.after(() => rmSync(directory, { recursive: true }));
   return directory;
 }

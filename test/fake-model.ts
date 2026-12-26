@@ -40,4 +40,5 @@ function textOf(content: string | { type: string; text?: string }[]): string {
 
 export default function registerFakeModel(pi: ExtensionAPI): void {
   pi.registerProvider(faux.provider);
+  pi.on("input", ({ text }) => ({ action: text === "consume" ? "handled" : "continue" }));
 }

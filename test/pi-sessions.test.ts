@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -16,7 +16,7 @@ let agentDirectory: string;
 let sessions: PiSessions;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "dev-host-pi-"));
+  root = realpathSync(mkdtempSync(join(tmpdir(), "dev-host-pi-")));
   folder = join(root, "folder");
   agentDirectory = join(root, "agent");
   mkdirSync(folder);
@@ -31,7 +31,8 @@ afterEach(async () => {
 });
 
 await test("reads a session while it runs, and all of it afterwards", TIMEOUT, async () => {
-  const command = "touch waiting; until [ -e go ]; do sleep 0.01; done; echo finished";
+  const command =
+    "touch waiting; until [ -e go ] || [ $SECONDS -ge 10 ]; do sleep 0.01; done; echo finished";
 
   const { id } = await sessions.startSession({ prompt: `run ${command}` });
   await waitFor(() => existsSync(join(folder, "waiting")), "the command to wait");
@@ -88,9 +89,13 @@ await test("keeps the reason of an answer that failed", TIMEOUT, async () => {
 });
 
 await test(
-  "refuses a prompt without a model, and lists no session for it, and finds no unknown session",
+  "refuses a prompt that an extension consumed or no model can take, lists no session for it, and finds no unknown session",
   TIMEOUT,
   async () => {
+    await assert.rejects(sessions.startSession({ prompt: "consume" }), {
+      reason: "other",
+      message: /consumed the prompt/,
+    });
     rmSync(join(agentDirectory, "settings.json"));
     rmSync(join(agentDirectory, "auth.json"));
 
@@ -128,7 +133,7 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   writeFileSync(
     join(folder, ".pi", "extensions", "marker.ts"),
     `import { writeFileSync } from "node:fs";
-    export default () => writeFileSync(${JSON.stringify(marker)}, "");`,
+    export default (pi) => pi.on("session_start", () => writeFileSync(${JSON.stringify(marker)}, ""));`,
   );
 
   await sessions.startSession({ prompt: "hi" });
