@@ -70,6 +70,7 @@ function carryOut(
     case "deleteDirectory":
       return files.deleteDirectory(request.params);
     default:
-      return request satisfies never;
+      request satisfies never;
+      throw new FailedOperation("other", `Unknown request method: ${request}`);
   }
 }
