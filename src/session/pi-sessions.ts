@@ -39,7 +39,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
   activate(): void {}
 
   async dispose(): Promise<void> {
-    // Until Pi has accepted a session's prompt, `abort()` has no lasting effect.
+    // Until Pi has accepted a session's prompt, `abort()` may have no effect.
     await this.starting;
     await Promise.all(
       [...this.running.values()].flatMap(({ session, ended }) => [session.abort(), ended]),
@@ -130,6 +130,11 @@ const createSession: CreateAgentSessionRuntimeFactory = async ({
   // Without `projectTrusted`, Pi's SDK trusts every folder and runs the extensions in it.
   const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
   const services = await createAgentSessionServices({ cwd, agentDir, settingsManager });
+  const [failed] = services.resourceLoader.getExtensions().errors;
+  if (failed !== undefined) {
+    // Pi's CLI refuses to start too, because the extension can be one that blocks dangerous commands.
+    throw new Error(`Failed to load extension "${failed.path}": ${failed.error}`);
+  }
   const created = await createAgentSessionFromServices({ services, sessionManager });
   return { ...created, services, diagnostics: services.diagnostics };
 };

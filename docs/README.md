@@ -43,8 +43,9 @@ which made the host.
 
 - Which folders may the app start sessions in? Its file operations reach every path that the host's user can
   ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
-- Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
-  minutes after each run, or warm only during runs (`streaming`)?
+- Once a session outlives its run, should it keep Pi's default cache warming (`idle`), which can make paid requests for
+  up to 30 minutes after each run, or warm only during runs (`streaming`)? For now, the host ends a session with its
+  run, and the warming with it.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).

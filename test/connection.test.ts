@@ -396,7 +396,7 @@ await test(
   },
 );
 
-await test("ends the command of a running session when it stops", TIMEOUT, async (t) => {
+await test("ends the command of a running session when its terminal closes", TIMEOUT, async (t) => {
   const directory = temporaryDirectory(t);
   const environment = createPiEnvironment(temporaryDirectory(t));
   const { host, socket } = await startHost(t, directory, "info", environment);
@@ -407,7 +407,7 @@ await test("ends the command of a running session when it stops", TIMEOUT, async
     await delay(10);
   }
 
-  host.kill("SIGTERM");
+  host.kill("SIGHUP");
   assert.equal((await receiveFrame(socket)).opcode, CLOSE);
   socket.end();
   assert.deepEqual(await once(host, "exit"), [0, null]);

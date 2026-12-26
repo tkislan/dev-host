@@ -1,5 +1,14 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -107,6 +116,34 @@ await test(
     await assert.rejects(sessions.readSession({ id: "unknown" }), { reason: "notFound" });
   },
 );
+
+await test("reads a stored message without content as an empty one", TIMEOUT, async () => {
+  const { id } = await sessions.startSession({ prompt: "hi" });
+  await readFinished(id);
+  const path = SessionManager.findById(folder, id);
+  assert(path !== undefined);
+  const stored = readFileSync(path, "utf8");
+  writeFileSync(path, stored.replace('[{"type":"text","text":"Done"}]', "null"));
+
+  assert.deepEqual(await readFinished(id), [
+    { type: "user", text: "hi" },
+    { type: "assistant", content: [], error: undefined },
+  ]);
+});
+
+await test("starts no session when an extension can't be loaded", TIMEOUT, async () => {
+  mkdirSync(join(agentDirectory, "extensions"));
+  writeFileSync(
+    join(agentDirectory, "extensions", "broken.ts"),
+    `import "./missing.ts"; export default () => {};`,
+  );
+
+  await assert.rejects(sessions.startSession({ prompt: "hi" }), {
+    reason: "other",
+    message: /broken\.ts/,
+  });
+  assert.deepEqual(await sessions.listSessions(), { sessions: [] });
+});
 
 await test(
   "ends a running command, and a session that is still starting, before their last step",

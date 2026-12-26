@@ -24,7 +24,7 @@ try {
 }
 
 const stop = Promise.withResolvers<void>();
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => stop.resolve());
 }
 

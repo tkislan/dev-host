@@ -1,4 +1,8 @@
-import type { SessionEntry, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import {
+  sessionEntryToContextMessages,
+  type SessionEntry,
+  type SessionMessageEntry,
+} from "@earendil-works/pi-coding-agent";
 import type { AssistantContent, TranscriptEntry } from "../protocol/host-response.schema.d.ts";
 
 type Message = SessionMessageEntry["message"];
@@ -9,8 +13,11 @@ export function toTranscript(entries: SessionEntry[]): TranscriptEntry[] {
   return entries.flatMap((entry) => (entry.type === "message" ? toTranscriptEntries(entry) : []));
 }
 
-function toTranscriptEntries({ id, timestamp, message }: SessionMessageEntry): TranscriptEntry[] {
-  switch (message.role) {
+function toTranscriptEntries(entry: SessionMessageEntry): TranscriptEntry[] {
+  const { id, timestamp } = entry;
+  // Old session files can hold messages without content, and Pi's function gives them an empty one.
+  const [message] = sessionEntryToContextMessages(entry);
+  switch (message?.role) {
     case "user":
       return [{ type: "user", id, timestamp, text: textOf(message.content) }];
     case "assistant": {

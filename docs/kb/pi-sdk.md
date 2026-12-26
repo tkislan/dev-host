@@ -66,9 +66,10 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
 - **`prompt()` finishes when the whole run has ended.** Its option `preflightResult` is called earlier: with `started`
   once Pi has accepted the prompt, and with `handled` when an extension's `input` handler consumed it and no run starts.
   Without a usable model or key, `prompt()` rejects and never calls it, and Pi stores nothing.
-- **`abort()` has no lasting effect before `started`.** A prompt whose session was aborted earlier still ran its
-  command. Afterwards, `abort()` ends the run and its shell command: the tool's result is `Command aborted`, and the
-  last answer has the `errorMessage` `This operation was aborted`.
+- **Before `started`, `abort()` can have no lasting effect.** A prompt whose session was aborted earlier still ran its
+  command, unless extensions' `before_agent_start` handlers were running at that moment. Afterwards, `abort()` ends the
+  run and its shell command: the tool's result is `Command aborted`, and the last answer has the `errorMessage`
+  `This operation was aborted`.
 - **The session file doesn't exist yet at `started`.** Pi creates it when it stores the prompt, a few milliseconds
   later. Until then only the session's own `SessionManager` has the session.
 - **When Pi can't write the session file, `prompt()` rejects after `started`.** The host doesn't catch that, so it ends
@@ -85,6 +86,14 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
 - **`SessionManager.create(folder)` and `SessionManager.list(folder)` use the same store as the CLI**, so a session that
   `pi -p` ran in the folder is listed. With Pi's `sessionDir` setting the CLI stores its sessions elsewhere, and they
   aren't.
+- **Two folders can share a store.** Pi names a folder's store after its path with `/` turned into `-`, so the sessions
+  of `code/a-b` are also listed and read for `code/a/b`. The CLI does the same: `pi -c` in one continued the session of
+  the other.
+- **An extension that can't be loaded doesn't stop the SDK.** The CLI exits with code 1. The SDK only records the
+  failure in `resourceLoader.getExtensions().errors`, and the session would run without the extension, so the host
+  checks that list itself.
+- **An extension's code is loaded once for each process.** After an edit, the next session still ran the old version.
+- **Pi's `httpProxy` setting had no effect.** The CLI's request to the model went to the proxy, and the host's didn't.
 - **`bindExtensions({})` binds with `mode: "print"`**, and without a `uiContext`, `ctx.hasUI` is `false`.
 - **Pi can store half of a surrogate pair**, in a prompt, in an answer's text, thinking, tool arguments and
   `errorMessage`, and in the result of an extension's tool: it stores what it gets. `JSON.stringify` writes the half as
