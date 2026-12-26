@@ -1,27 +1,32 @@
-import { Repository, type FileStatus, type RepositoryState } from "@napi-rs/simple-git";
+import { Repository, type FileStatus } from "@napi-rs/simple-git";
 import { execFile } from "node:child_process";
 import { hasCode } from "../common/has-code.ts";
 import { FailedOperation } from "../connection/types.ts";
 import type {
   ChangeKind,
   CheckoutParams,
+  CheckoutResult,
   CommitParams,
   DirectoryParams,
   FileChange,
   ListedChanges,
   PathsParams,
+  StashEntry,
+  StashParams,
 } from "./types.ts";
 
-const CLEAN: RepositoryState = 0;
 const TIMEOUT_EXIT_CODE = 124;
 // A hook that outlives git keeps git's output open, and `execFile` waits for that.
 const OPEN_OUTPUT_LIMIT_MS = 5_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-// `pull.rebase` makes even `--ff-only` refuse uncommitted changes, and `merge.autoStash` can leave conflicts in them.
-const PULL = ["pull", "--quiet", "--no-rebase", "--ff-only", "--no-autostash"];
+// `pull.rebase` makes even `--ff-only` refuse uncommitted changes, `merge.autoStash` can leave conflicts in them, and
+// `--squash` in `branch.<name>.mergeOptions` stages the new commits' changes without moving the branch.
+const PULL = ["pull", "--quiet", "--no-rebase", "--ff-only", "--no-autostash", "--no-squash"];
 const PUSH = ["-c", "push.autoSetupRemote=true", "push", "--quiet"];
-// `apply.whitespace` can change staged lines that end in spaces, or refuse to bring them back.
+// Without these flags, git replaces ignored files and can drop changes inside submodules, both without an error.
+const SWITCH = ["switch", "--quiet", "--no-overwrite-ignore", "--no-recurse-submodules"];
+// `apply.whitespace` can make `git stash push` fail after it has made its entry.
 const STASH = ["-c", "apply.whitespace=nowarn", "stash"];
 
 interface Checkout {
@@ -29,14 +34,9 @@ interface Checkout {
   root: string;
 }
 
-interface Head {
-  isBranch: boolean;
-  branchOrCommit: string;
-}
-
 /**
  * Changes git checkouts one action at a time, in the order of the calls. An action that git refuses fails with a
- * `FailedOperation` that has git's own message.
+ * `FailedOperation` that has git's own message, without the credentials in URLs.
  */
 export class GitService {
   private readonly timeoutMs: number;
@@ -78,7 +78,9 @@ export class GitService {
       const untracked = paths.filter((path) => newPaths.has(path));
       // The restore goes first because it fails on an unknown path before it changes anything.
       if (tracked.length > 0) {
-        await this.git(root, "--literal-pathspecs", "restore", "--worktree", "--", ...tracked);
+        // With `submodule.recurse`, git would also drop what is staged inside a submodule.
+        const restore = ["restore", "--worktree", "--no-recurse-submodules"];
+        await this.git(root, "--literal-pathspecs", ...restore, "--", ...tracked);
       }
       if (untracked.length > 0) {
         await this.git(
@@ -129,73 +131,100 @@ export class GitService {
     });
   }
 
-  /** Switches to a branch and brings the uncommitted changes along. A checkout that fails is undone. */
-  checkout({ directory, branch }: CheckoutParams): Promise<null> {
+  /**
+   * Switches to a branch, and the uncommitted changes stay as they are. When the branch would overwrite changed, new or
+   * ignored files that the choice doesn't name, nothing changes, and the result lists all files in the way.
+   */
+  checkout({ directory, branch, choice }: CheckoutParams): Promise<CheckoutResult> {
     return this.inTurn(directory, async ({ repository, root }) => {
-      // `git stash` would end a merge without an error.
-      if (repository.state() !== CLEAN) {
+      const result = await this.switchBranch(root, branch);
+      if (result.switched || choice === undefined) {
+        return result;
+      }
+      const chosen = new Set(choice.paths);
+      if (result.inTheWay.some((path) => !chosen.has(path))) {
+        return result;
+      }
+
+      const files = await repository.statusesAsync();
+      const deleted = new Set(files.filter((file) => file.isIndexDeleted).map((file) => file.path));
+      const stagedDeletions = result.inTheWay.filter((path) => deleted.has(path));
+      if (choice.action === "merge" && stagedDeletions.length > 0) {
+        // After a staged rename, git would drop the branch's changes to the file without an error.
         throw new FailedOperation(
           "other",
-          "A merge, a rebase or a similar operation is in progress. Finish or cancel it first.",
+          `Can't merge a staged deletion or rename: ${stagedDeletions.join(", ")}`,
         );
       }
-      const head = readHead(repository);
-      assertNoUntrackedFileInTheWay(
-        await repository.statusesAsync({ recurseUntrackedDirs: true, includeIgnored: true }),
-      );
 
-      const lastEntry = await this.lastStashEntry(root);
-      // `git stash push` can succeed without making an entry, and fail after it has made one.
-      const isStashed = async (): Promise<boolean> =>
-        (await this.lastStashEntry(root)) !== lastEntry;
-      try {
-        // Removes the mark `--assume-unchanged` from edited files, which `git stash push` would overwrite unsaved.
-        await this.git(root, "update-index", "-q", "--really-refresh");
-        await this.git(root, ...STASH, "push", "--quiet", `--message=Changes brought to ${branch}`);
-        await this.git(root, "switch", "--quiet", "--no-overwrite-ignore", "--", branch);
-        if (await isStashed()) {
-          // With `--quiet`, git 2.56 doesn't name the files in conflict.
-          await this.git(root, ...STASH, "apply", "--index");
+      const [entryBefore] = await this.readStash(root);
+      await this.stash(root, stagedDeletions, branch, result.inTheWay);
+      const retried = await this.switchBranch(root, branch);
+      if (retried.switched && choice.action !== "stash") {
+        const [entryAfter] = await this.readStash(root);
+        // `git stash push` can succeed without making an entry, and the newest one is then the user's.
+        if (entryAfter !== undefined && entryAfter.id !== entryBefore?.id) {
+          await this.git(root, ...STASH, choice.action === "merge" ? "pop" : "drop");
         }
-      } catch (error) {
-        await this.undoCheckout(root, head, await isStashed(), messageOf(error));
       }
-      if (await isStashed()) {
-        await this.git(root, ...STASH, "drop", "--quiet");
+      return retried;
+    });
+  }
+
+  /** The newest entry comes first. */
+  listStash({ directory }: DirectoryParams): Promise<StashEntry[]> {
+    return this.inTurn(directory, ({ root }) => this.readStash(root));
+  }
+
+  /** Merges the entry into the files and removes it. When that fails, also because of conflicts, the entry stays. */
+  restoreStash({ directory, id }: StashParams): Promise<null> {
+    return this.inTurn(directory, async ({ root }) => {
+      const entries = await this.readStash(root);
+      const index = entries.findIndex((entry) => entry.id === id);
+      if (index === -1) {
+        throw new FailedOperation("notFound", "The stash no longer has this entry");
       }
+      await this.git(root, ...STASH, "pop", `stash@{${index}}`);
       return null;
     });
   }
 
-  private async undoCheckout(
-    root: string,
-    head: Head,
-    isStashed: boolean,
-    cause: string,
-  ): Promise<never> {
+  private async switchBranch(root: string, branch: string): Promise<CheckoutResult> {
     try {
-      if (isStashed) {
-        // The stash holds nothing of the changes inside submodules.
-        await this.git(root, "reset", "--quiet", "--hard", "--no-recurse-submodules");
-      }
-      // A failing `post-checkout` hook fails a switch that is already made, and would fail this one too.
-      const switchBack = ["-c", "core.hooksPath=/dev/null", "switch", "--quiet"];
-      await this.git(root, ...switchBack, head.isBranch ? "--" : "--detach", head.branchOrCommit);
-      if (isStashed) {
-        await this.git(root, ...STASH, "pop", "--index");
-      }
+      await this.git(root, ...SWITCH, "--", branch);
+      return { switched: true };
     } catch (error) {
-      const failures = `The checkout failed: ${cause}\nUndoing it failed too: ${messageOf(error)}`;
-      throw new FailedOperation(
-        "other",
-        isStashed ? `${failures}\nThe uncommitted changes are in git's stash.` : failures,
-      );
+      // Git indents the files in the way with a tab, in every language.
+      const lines = error instanceof FailedOperation ? error.message.split("\n") : [];
+      const inTheWay = lines.filter((line) => line.startsWith("\t")).map((line) => line.slice(1));
+      if (inTheWay.length === 0) {
+        throw error;
+      }
+      return { switched: false, inTheWay };
     }
-    throw new FailedOperation("other", `The checkout was undone: ${cause}`);
   }
 
-  private lastStashEntry(root: string): Promise<string> {
-    return this.git(root, "for-each-ref", "--format=%(objectname)", "refs/stash");
+  private async stash(
+    root: string,
+    stagedDeletions: string[],
+    branch: string,
+    paths: string[],
+  ): Promise<void> {
+    // With paths, `git stash push` fails on a staged deletion.
+    if (stagedDeletions.length > 0) {
+      await this.git(root, "--literal-pathspecs", "reset", "--quiet", "--", ...stagedDeletions);
+    }
+    const push = ["push", "--quiet", "--all", `--message=In the way of ${branch}`];
+    await this.git(root, "--literal-pathspecs", ...STASH, ...push, "--", ...paths);
+  }
+
+  private async readStash(root: string): Promise<StashEntry[]> {
+    const output = await this.git(root, "stash", "list", "--format=%H %gs");
+    const lines = output.split("\n").filter((line) => line !== "");
+    return lines.map((line) => {
+      const space = line.indexOf(" ");
+      return { id: line.slice(0, space), description: line.slice(space + 1) };
+    });
   }
 
   private git(root: string, ...args: string[]): Promise<string> {
@@ -207,7 +236,14 @@ export class GitService {
         ["--signal=INT", String(seconds), "git", ...args],
         {
           cwd: root,
-          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+          env: {
+            ...process.env,
+            // The library ignores these, and git would follow them to another repository.
+            GIT_DIR: undefined,
+            GIT_WORK_TREE: undefined,
+            GIT_INDEX_FILE: undefined,
+            GIT_TERMINAL_PROMPT: "0",
+          },
           maxBuffer: MAX_OUTPUT_BYTES,
           timeout: this.timeoutMs + OPEN_OUTPUT_LIMIT_MS,
         },
@@ -218,9 +254,9 @@ export class GitService {
             reject(new FailedOperation("other", `git didn't finish within ${seconds} seconds`));
           } else {
             // Git prints conflicts and "nothing to commit" on stdout.
-            reject(
-              new FailedOperation("other", `${stdout}${stderr}`.trim() || error.message.trim()),
-            );
+            const output = `${stdout}${stderr}`.trim() || error.message.trim();
+            // Git names the user whose password it lacks, which is the token in `https://<token>@github.com/`.
+            reject(new FailedOperation("other", output.replaceAll(/:\/\/[^\s/]*@/g, "://")));
           }
         },
       );
@@ -260,27 +296,18 @@ function openCheckout(directory: string): Checkout {
   return { repository, root };
 }
 
-function readHead(repository: Repository): Head {
-  const head = repository.head();
-  const isBranch = head.isBranch();
-  const branchOrCommit = isBranch ? head.shorthand() : head.target();
-  if (branchOrCommit === null) {
-    throw new FailedOperation(
-      "other",
-      "HEAD has no commit hash, or a branch name that isn't UTF-8",
-    );
-  }
-  return { isBranch, branchOrCommit };
-}
-
 function isUnpublished(repository: Repository): boolean {
-  const { isBranch, branchOrCommit } = readHead(repository);
-  if (!isBranch) {
+  const head = repository.head();
+  if (!head.isBranch()) {
     return false;
+  }
+  const branch = head.shorthand();
+  if (branch === null) {
+    throw new FailedOperation("other", "The branch has a name that isn't UTF-8");
   }
   try {
     // `Branch.upstream()` is also null once `git fetch --prune` has seen that the branch was deleted on the remote.
-    repository.config().getString(`branch.${branchOrCommit}.merge`);
+    repository.config().getString(`branch.${branch}.merge`);
     return false;
   } catch (error) {
     if (hasCode(error, "NotFound")) {
@@ -321,37 +348,4 @@ function unstagedChange(file: FileStatus): ChangeKind | undefined {
     return "deleted";
   }
   return file.isWtModified || file.isWtTypechange ? "modified" : undefined;
-}
-
-// `git stash push` puts deleted files back, and removes without an error what has taken their place.
-function assertNoUntrackedFileInTheWay(files: FileStatus[]): void {
-  const deleted = new Set(pathsOf(files, (file) => file.isIndexDeleted || file.isWtDeleted));
-  const deletedOrAbove = new Set([...deleted].flatMap(withFoldersAbove));
-  const inTheWay = pathsOf(files, (file) => file.isWtNew || file.isIgnored).find(
-    (path) =>
-      deletedOrAbove.has(path) || withFoldersAbove(path).some((folder) => deleted.has(folder)),
-  );
-  if (inTheWay !== undefined) {
-    throw new FailedOperation(
-      "other",
-      `Git doesn't track ${inTheWay}, and the checkout could delete it. Move it out of the checkout, or commit the ` +
-        "deletion of the tracked file that was there, and try again.",
-    );
-  }
-}
-
-function pathsOf(files: FileStatus[], matches: (file: FileStatus) => boolean): string[] {
-  return files.flatMap((file) => {
-    // An ignored folder is listed as `folder/`.
-    return file.path !== undefined && matches(file) ? [file.path.replace(/\/$/, "")] : [];
-  });
-}
-
-function withFoldersAbove(path: string): string[] {
-  const names = path.split("/");
-  return names.map((_name, index) => names.slice(0, index + 1).join("/"));
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

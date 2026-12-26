@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -72,6 +74,20 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
   assert.deepEqual(changes(), ["A  -new#", " D deleted", "A  new/a", " M sub/file", "?? -new*"]);
 });
 
+await test("ignores a repository named in the host's environment", TIMEOUT, async () => {
+  process.env = {
+    ...GIT_ENVIRONMENT,
+    GIT_DIR: join(other, ".git"),
+    GIT_WORK_TREE: other,
+    GIT_INDEX_FILE: join(other, ".git", "index"),
+  };
+  write(checkout, { file: "mine" });
+
+  await service.stage({ directory: checkout, paths: ["file"] });
+
+  assert.deepEqual(changes(), ["M  file"]);
+});
+
 await test("unstages, and refuses a checkout, before the first commit", TIMEOUT, async () => {
   const fresh = join(root, "fresh");
   git(root, "init", "--quiet", "--initial-branch=main", fresh);
@@ -124,6 +140,17 @@ await test("rejects nothing when git doesn't know one of the paths", TIMEOUT, as
   assert.equal(read("file"), "mine");
 });
 
+await test("keeps what is staged inside a submodule when it rejects paths", TIMEOUT, async () => {
+  addSubmodule();
+  write(checkout, { "sub/file": "mine", unstaged: "mine" });
+  git(join(checkout, "sub"), "add", "file");
+
+  await service.reject({ directory: checkout, paths: ["sub", "unstaged"] });
+
+  assert.deepEqual(changes(join(checkout, "sub")), ["M  file"]);
+  assert.equal(read("unstaged"), "old");
+});
+
 await test("commits only what is staged, and fails when nothing is", TIMEOUT, async () => {
   const message = "-x\n\n# kept\nlast";
   write(checkout, { file: "staged" });
@@ -147,6 +174,7 @@ await test("pulls next to uncommitted changes, whatever the user's settings", TI
   git(other, "push", "--quiet");
   git(checkout, "config", "pull.rebase", "true");
   git(checkout, "config", "merge.autoStash", "true");
+  git(checkout, "config", "branch.main.mergeOptions", "--squash");
   changeStagedAndUnstaged();
 
   await service.pull({ directory: checkout });
@@ -206,49 +234,180 @@ await test("sync doesn't recreate a branch that was deleted on the remote", TIME
   assert.equal(git(remote, "branch", "--format=%(refname:short)"), "main");
 });
 
-await test("brings the changes to a branch that changed the same file", TIMEOUT, async () => {
-  commit(checkout, { file: "1\n2\n3\n4\n5\n6\n7\n8\n9\n", "sub/moved": "old" });
-  commitOnBranch("topic", { file: "topic\n2\n3\n4\n5\n6\n7\n8\n9\n" });
-  const older = stashEntry();
-  git(checkout, "config", "apply.whitespace", "fix");
-  write(checkout, { file: "1\n2\n3\n4\nstaged  \n6\n7\n8\n9\n" });
-  git(checkout, "add", "file");
-  write(checkout, { file: "1\n2\n3\n4\nstaged  \n6\n7\n8\nunstaged\n", "sub/moved-here": "mine" });
-  remove("sub/moved");
-
-  await service.checkout({ directory: checkout, branch: "topic" });
-
-  assert.deepEqual(status(), ["## topic", "MM file", " D sub/moved", "?? sub/moved-here"]);
-  assert.equal(git(checkout, "show", ":file"), "topic\n2\n3\n4\nstaged  \n6\n7\n8\n9");
-  assert.equal(read("file"), "topic\n2\n3\n4\nstaged  \n6\n7\n8\nunstaged\n");
-  assert.equal(read("sub/moved-here"), "mine");
-  assert.equal(stashes(), older);
-});
-
-await test("brings an edit that git was told to ignore", TIMEOUT, async () => {
-  git(checkout, "branch", "topic");
-  git(checkout, "update-index", "--assume-unchanged", "file");
-  write(checkout, { file: "mine", unstaged: "mine" });
-
-  await service.checkout({ directory: checkout, branch: "topic" });
-
-  assert.deepEqual(status(), ["## topic", " M file", " M unstaged"]);
-  assert.equal(read("file"), "mine");
-});
-
-await test("leaves the user's stash alone when it has nothing to bring", TIMEOUT, async () => {
-  git(checkout, "branch", "topic");
-  const older = stashEntry();
-
-  await service.checkout({ directory: checkout, branch: "topic" });
-  assert.deepEqual(status(), ["## topic"]);
-  assert.equal(stashes(), older);
-
-  await assert.rejects(service.checkout({ directory: checkout, branch: "missing" }), {
-    reason: "other",
+await test("leaves a token in the remote's URL out of the message", TIMEOUT, async (t) => {
+  const server = createServer((_request, response) => {
+    response.writeHead(401, { "WWW-Authenticate": "Basic" }).end();
   });
-  assert.deepEqual(status(), ["## topic"]);
+  t.after(() => server.close());
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  assert(typeof address === "object" && address !== null);
+  git(checkout, "remote", "set-url", "origin", `http://token@127.0.0.1:${address.port}/`);
+
+  await assert.rejects(service.push({ directory: checkout }), {
+    reason: "other",
+    message: `fatal: could not read Password for 'http://127.0.0.1:${address.port}': terminal prompts disabled`,
+  });
+});
+
+await test(
+  "switches branches and leaves the uncommitted changes as they are",
+  TIMEOUT,
+  async () => {
+    commitOnBranch("topic", { file: "topic" });
+    changeStagedAndUnstaged();
+    write(checkout, { new: "mine" });
+
+    const result = await service.checkout({ directory: checkout, branch: "topic" });
+
+    assert.deepEqual(result, { switched: true });
+    assert.deepEqual(status(), ["## topic", "M  staged", " M unstaged", "?? new"]);
+  },
+);
+
+await test("changes nothing without a choice for each file in the way", TIMEOUT, async () => {
+  changeFilesForCheckout();
+  const before = state();
+
+  for (const { given, choice } of [
+    { given: "no choice", choice: undefined },
+    {
+      given: "a choice without `ignored`",
+      choice: { paths: ["-new*", "file", "moved*"], action: "discard" as const },
+    },
+  ]) {
+    const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+    assert(!result.switched, given);
+    assert.deepEqual(result.inTheWay.toSorted(), ["-new*", "file", "ignored", "moved*"], given);
+    assert.deepEqual(state(), before, given);
+    assert.equal(read("ignored"), "mine", given);
+  }
+});
+
+await test("stashes the files in the way, and restores them later", TIMEOUT, async () => {
+  const older = stashEntry();
+  changeFilesForCheckout();
+  const paths = ["-new*", "file", "ignored", "moved*"];
+  // Makes a plain `git stash push -- file` fail, because a line in `file` ended in spaces.
+  git(checkout, "config", "apply.whitespace", "error");
+
+  const choice = { paths, action: "stash" as const };
+  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+  assert.deepEqual(result, { switched: true });
+  assert.deepEqual(status(), ["## topic", "A  moved-here", "M  staged", " M unstaged", "?? -new#"]);
+  assert.deepEqual(contents(paths), ["topic", "topic\n2\n3  \n", "topic", "topic"]);
+  const [entry, ...others] = await service.listStash({ directory: checkout });
+  assert.equal(entry?.description, "On main: In the way of topic");
+  assert.deepEqual(
+    others.map(({ id }) => id),
+    [older],
+  );
+
+  await service.checkout({ directory: checkout, branch: "main" });
+  await service.restoreStash({ directory: checkout, id: entry.id });
+
+  assert.deepEqual(contents(["file", "-new*", "ignored"]), ["1\n2\nmine\n", "mine", "mine"]);
+  assert(!existsSync(join(checkout, "moved*")));
   assert.equal(stashes(), older);
+});
+
+await test("discards the files in the way, and nothing else", TIMEOUT, async () => {
+  const older = stashEntry();
+  changeFilesForCheckout();
+  const paths = ["-new*", "file", "ignored", "moved*"];
+
+  const choice = { paths: [...paths, "unstaged"], action: "discard" as const };
+  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+  assert.deepEqual(result, { switched: true });
+  assert.deepEqual(status(), ["## topic", "A  moved-here", "M  staged", " M unstaged", "?? -new#"]);
+  assert.deepEqual(contents(paths), ["topic", "topic\n2\n3  \n", "topic", "topic"]);
+  assert.equal(stashes(), older);
+});
+
+await test("merges the files in the way into the branch's versions", TIMEOUT, async () => {
+  commit(checkout, { file: "1\n2\n3\n" });
+  commitOnBranch("topic", { file: "topic\n2\n3\n" });
+  const older = stashEntry();
+  changeStagedAndUnstaged();
+  write(checkout, { file: "1\n2\nmine\n" });
+
+  const choice = { paths: ["file"], action: "merge" as const };
+  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+  assert.deepEqual(result, { switched: true });
+  assert.deepEqual(status(), ["## topic", " M file", "M  staged", " M unstaged"]);
+  assert.equal(read("file"), "topic\n2\nmine\n");
+  assert.equal(stashes(), older);
+});
+
+await test("refuses to merge a staged rename before it changes anything", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic" });
+  git(checkout, "mv", "file", "renamed");
+  const before = state();
+
+  const choice = { paths: ["file"], action: "merge" as const };
+  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
+    reason: "other",
+    message: "Can't merge a staged deletion or rename: file",
+  });
+
+  assert.deepEqual(state(), before);
+});
+
+await test("discards nothing when git still refuses to switch", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic", unstaged: "topic" });
+  write(checkout, { file: "mine", unstaged: "mine" });
+  // Keeps git from stashing the file.
+  git(checkout, "update-index", "--assume-unchanged", "unstaged");
+
+  const choice = { paths: ["file", "unstaged"], action: "discard" as const };
+  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+  assert.deepEqual(result, { switched: false, inTheWay: ["unstaged"] });
+  assert.equal(read("unstaged"), "mine");
+  assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
+});
+
+await test("names the files that it can't merge, and keeps a copy of them", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic", new: "topic" });
+  write(checkout, { file: "mine", new: "mine" });
+
+  const choice = { paths: ["file", "new"], action: "merge" as const };
+  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
+    reason: "other",
+    message: /Merge conflict in file.*new already exists/s,
+  });
+
+  assert.deepEqual(status(), ["## topic", "UU file"]);
+  assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
+  assert.equal(git(checkout, "show", "stash@{0}^3:new"), "mine");
+});
+
+await test("leaves the user's stash alone when it had nothing to stash", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic" });
+  const older = stashEntry();
+  git(checkout, "rm", "--quiet", "--cached", "file");
+
+  const choice = { paths: ["file"], action: "discard" as const };
+  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+
+  assert.deepEqual(result, { switched: true });
+  assert.equal(stashes(), older);
+});
+
+await test("restores an older entry of the stash, but only once", TIMEOUT, async () => {
+  const id = stashEntry();
+  write(checkout, { unstaged: "mine" });
+  git(checkout, "stash", "push", "--quiet");
+
+  await service.restoreStash({ directory: checkout, id });
+
+  assert.deepEqual(changes(), [" M file"]);
+  await assert.rejects(service.restoreStash({ directory: checkout, id }), { reason: "notFound" });
+  assert.deepEqual(changes(), [" M file"]);
 });
 
 await test("checks out a branch that exists only on the remote", TIMEOUT, async () => {
@@ -260,108 +419,24 @@ await test("checks out a branch that exists only on the remote", TIMEOUT, async 
   assert.deepEqual(status(), ["## topic...origin/topic"]);
 });
 
-for (const { from, start } of [
-  { from: "a branch", start: "main" },
-  { from: "a detached HEAD", start: "--detach" },
-]) {
-  await test(`undoes a failed checkout from ${from}`, TIMEOUT, async () => {
-    commitOnBranch("changes-unstaged", { unstaged: "topic" });
-    commitOnBranch("changes-staged", { staged: "topic" });
-    commitOnBranch("has-new", { new: "topic" });
-    git(checkout, "branch", "harmless");
-    git(checkout, "switch", "--quiet", start);
-    stashEntry();
-    git(checkout, "config", "apply.whitespace", "error");
-    write(checkout, { staged: "ends in spaces  \n", unstaged: "mine" });
-    git(checkout, "add", "staged");
-    write(checkout, { new: "mine" });
-    const before = state();
-
-    for (const [branch, message] of [
-      ["changes-unstaged", /^The checkout was undone: .*Merge conflict in unstaged/s],
-      ["changes-staged", /^The checkout was undone: .*staged: patch does not apply/s],
-      ["has-new", /^The checkout was undone: .*overwritten by checkout:\s+new/s],
-      ["--detach", /^The checkout was undone: .*invalid reference: --detach/s],
-    ] as const) {
-      await assert.rejects(
-        service.checkout({ directory: checkout, branch }),
-        { reason: "other", message },
-        branch,
-      );
-      assert.deepEqual(state(), before, branch);
-      assert.equal(read("new"), "mine", branch);
-    }
-
-    addHook("post-checkout", "echo refused; exit 1");
-    await assert.rejects(service.checkout({ directory: checkout, branch: "harmless" }), {
-      reason: "other",
-      message: /^The checkout was undone: refused$/,
-    });
-    assert.deepEqual(state(), before);
-  });
-}
-
-await test("keeps the changes inside a submodule when it undoes a checkout", TIMEOUT, async () => {
-  git(checkout, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", remote, "sub");
-  commit(checkout, {});
-  commitOnBranch("topic", { unstaged: "topic" });
-  git(checkout, "config", "submodule.recurse", "true");
-  write(checkout, { "sub/file": "mine", unstaged: "mine" });
-
-  await assert.rejects(service.checkout({ directory: checkout, branch: "topic" }), {
+await test("takes a branch name that starts with a dash for a branch", TIMEOUT, async () => {
+  await assert.rejects(service.checkout({ directory: checkout, branch: "--detach" }), {
     reason: "other",
-    message: /^The checkout was undone/,
+    message: /invalid reference: --detach/,
   });
-
-  assert.equal(read("sub/file"), "mine");
-  assert.equal(read("unstaged"), "mine");
 });
 
-for (const [when, hook, commands] of [
-  ["the undo fails", "post-checkout", "echo refused; touch .git/index.lock; exit 1"],
-  ["stashing fails halfway", "reference-transaction", "touch .git/index.lock"],
-] as const) {
-  await test(`says that the changes are in the stash when ${when}`, TIMEOUT, async () => {
-    git(checkout, "branch", "topic");
-    write(checkout, { file: "mine" });
-    addHook(hook, commands);
+await test("keeps the changes inside a submodule when it switches branches", TIMEOUT, async () => {
+  addSubmodule();
+  commit(join(checkout, "sub"), { staged: "topic" });
+  commitOnBranch("topic", {});
+  write(checkout, { "sub/file": "mine" });
 
-    await assert.rejects(service.checkout({ directory: checkout, branch: "topic" }), {
-      reason: "other",
-      message:
-        /^The checkout failed: (refused|fatal:).*failed too: .*index\.lock.*The uncommitted changes are in git's stash\.$/s,
-    });
+  const result = await service.checkout({ directory: checkout, branch: "topic" });
 
-    const entries = git(checkout, "stash", "list", "--format=%gs");
-    assert.equal(entries, "On main: Changes brought to topic");
-    assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
-  });
-}
-
-for (const [what, kept, branch, arrange] of [
-  ["an ignored file that the branch tracks", "ignored", "has-ignored", () => {}],
-  ["a file in a folder that replaced a tracked file", "tool/new", "topic", () => remove("tool")],
-  ["an ignored file in such a folder", "tool/ignored", "topic", () => remove("tool")],
-  ["a file that replaced a tracked folder", "folder", "topic", () => remove("folder")],
-  ["a file no longer tracked", ".env", "topic", () => commitAndUntrack(".env")],
-  ["an ignored file no longer tracked", "tmp/a", "topic", () => commitAndUntrack("tmp/a")],
-] as const) {
-  await test(`refuses a checkout that would lose ${what}`, TIMEOUT, async () => {
-    commit(checkout, { ignored: "theirs", tool: "old", "folder/file": "old" });
-    git(checkout, "branch", "has-ignored");
-    remove("ignored");
-    commit(checkout, {});
-    git(checkout, "branch", "topic");
-    arrange();
-    write(checkout, { ".git/info/exclude": "ignored\ntmp", [kept]: "mine" });
-    const before = state();
-
-    await assert.rejects(service.checkout({ directory: checkout, branch }), { reason: "other" });
-
-    assert.deepEqual(state(), before);
-    assert.equal(read(kept), "mine");
-  });
-}
+  assert.deepEqual(result, { switched: true });
+  assert.equal(read("sub/file"), "mine");
+});
 
 await test("refuses a checkout during a merge, which stays in progress", TIMEOUT, async () => {
   commitOnBranch("topic", { file: "topic" });
@@ -370,8 +445,10 @@ await test("refuses a checkout during a merge, which stays in progress", TIMEOUT
   write(checkout, { file: "both" });
   git(checkout, "add", "file");
 
-  await assert.rejects(service.checkout({ directory: checkout, branch: "topic" }), {
+  const choice = { paths: ["file"], action: "stash" as const };
+  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
     reason: "other",
+    message: /cannot switch branch while merging/,
   });
 
   assert.equal(commitOf(checkout, "MERGE_HEAD"), commitOf(checkout, "topic"));
@@ -420,14 +497,32 @@ function remove(name: string): void {
   rmSync(join(checkout, name), { recursive: true });
 }
 
-function commitAndUntrack(name: string): void {
-  // Git deletes the file without an error only when its content is unchanged and the branch matches what is staged.
-  commit(checkout, { [name]: "mine" });
-  git(checkout, "rm", "--quiet", "--cached", name);
-}
-
 function read(name: string): string {
   return readFileSync(join(checkout, name), "utf8");
+}
+
+function contents(names: string[]): string[] {
+  return names.map(read);
+}
+
+function changeFilesForCheckout(): void {
+  commit(checkout, { file: "1\n2\n3  \n", "moved*": "old" });
+  commitOnBranch("topic", {
+    file: "topic\n2\n3  \n",
+    "moved*": "topic",
+    "-new*": "topic",
+    ignored: "topic",
+  });
+  write(checkout, { ".git/info/exclude": "ignored" });
+  git(checkout, "mv", "moved*", "moved-here");
+  changeStagedAndUnstaged();
+  write(checkout, { file: "1\n2\nmine\n", "-new*": "mine", "-new#": "mine", ignored: "mine" });
+}
+
+function addSubmodule(): void {
+  git(checkout, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", remote, "sub");
+  commit(checkout, {});
+  git(checkout, "config", "submodule.recurse", "true");
 }
 
 function changeStagedAndUnstaged(): void {
