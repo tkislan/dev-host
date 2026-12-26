@@ -71,6 +71,6 @@ function carryOut(
       return files.deleteDirectory(request.params);
     default:
       request satisfies never;
-      throw new FailedOperation("other", `Unknown request method: ${request}`);
+      throw new FailedOperation("other", "Unknown request method");
   }
 }
