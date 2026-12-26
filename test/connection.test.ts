@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +15,12 @@ import { Compile } from "typebox/compile";
 import hostResponseSchema from "../protocol/host-response.schema.json" with { type: "json" };
 import { startServices } from "../src/common/start-services.ts";
 import { IHostService, ILogger } from "../src/common/types.ts";
-import { FailedOperation, IAppConnection } from "../src/connection/types.ts";
+import { FailedOperation, IAppConnection, type IFilesHandler } from "../src/connection/types.ts";
 import { FileService } from "../src/files/file-service.ts";
 import type { GitStatus, HostNotification } from "../src/protocol/host-notification.schema.d.ts";
 import type { HostResponse } from "../src/protocol/host-response.schema.d.ts";
 import { createConnectionContainer, REGISTRATION } from "./connection-container.ts";
+import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeLogger } from "./fake-logger.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
@@ -78,7 +79,11 @@ await test(
     const handshakes = t.mock.fn();
     server.on("upgrade", handshakes);
     const registrationTimeoutMs = 500;
-    const { connection, services } = startConnection(logger, registrationTimeoutMs);
+    const { connection, services } = startConnection(
+      logger,
+      registrationTimeoutMs,
+      fakeFilesHandler(),
+    );
     t.after(() => services.dispose());
     const unborn = gitStatusMessage({ head: "unborn" });
     const registered = t.mock.fn(() => connection.send(unborn));
@@ -138,7 +143,7 @@ await test(
   TIMEOUT,
   async (t) => {
     const logger = fakeLogger();
-    const { services } = startConnection(logger, 500);
+    const { services } = startConnection(logger, 500, fakeFilesHandler());
     t.after(() => services.dispose());
 
     await nextHandshake();
@@ -165,11 +170,14 @@ await test(
   "answers with the reason of a failed call, with -32601 for a call it can't carry out, and not at all without a usable id or to a binary message",
   TIMEOUT,
   async (t) => {
-    const { connection, socket } = await startRegistered(t);
-    connection.handle("readFile", async () => {
-      throw new FailedOperation("notFound", "There is no such file");
-    });
-    connection.handle("writeFile", async () => null);
+    const { socket } = await startRegistered(
+      t,
+      fakeFilesHandler({
+        readFile: async () => {
+          throw new FailedOperation("notFound", "There is no such file");
+        },
+      }),
+    );
 
     sendCall(socket, LARGEST_ID, "readFile", { path: "missing" });
     assert.deepEqual(await receiveMessage(socket), {
@@ -185,16 +193,13 @@ await test(
     assert.deepEqual(await receiveError(socket), { id: 2, code: -32601, data: undefined });
     sendCall(socket, 3, "writeFile", { path: "without-content" });
     assert.deepEqual(await receiveError(socket), { id: 3, code: -32601, data: undefined });
-    sendCall(socket, 4, "deleteFile", { path: "without-a-handler" });
-    assert.deepEqual(await receiveError(socket), { id: 4, code: -32601, data: undefined });
     await assertNothingSent(socket);
   },
 );
 
 await test("takes and gives a file of 2 MiB in one message each", TIMEOUT, async (t) => {
   const path = join(temporaryDirectory(t), "file");
-  const { connection, socket } = await startRegistered(t);
-  new FileService(connection).activate();
+  const { socket } = await startRegistered(t, new FileService());
   const content = Buffer.alloc(2_097_152, 0xff).toString("base64");
 
   sendCall(socket, 1, "writeFile", { path, content });
@@ -203,11 +208,43 @@ await test("takes and gives a file of 2 MiB in one message each", TIMEOUT, async
   assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: { content } });
 });
 
+await test("carries out each call with the function of its own name", TIMEOUT, async (t) => {
+  const folder = join(temporaryDirectory(t), "folder");
+  const file = join(folder, "file");
+  const { socket } = await startRegistered(t, new FileService());
+
+  sendCall(socket, 1, "createDirectory", { path: folder, recursive: false });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 1, result: null });
+  sendCall(socket, 2, "writeFile", { path: file, content: "dGV4dA==" });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: null });
+  sendCall(socket, 3, "listDirectory", { path: folder });
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 3,
+    result: { entries: [{ name: "file", type: "file" }] },
+  });
+  sendCall(socket, 4, "readFile", { path: file });
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 4,
+    result: { content: "dGV4dA==" },
+  });
+  sendCall(socket, 5, "deleteFile", { path: file });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 5, result: null });
+  sendCall(socket, 6, "deleteDirectory", { path: folder, recursive: false });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 6, result: null });
+  assert(!existsSync(folder));
+});
+
 await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (t) => {
-  const { connection, socket } = await startRegistered(t);
-  connection.handle("listDirectory", async () => ({
-    entries: [{ name: "é".repeat(2_097_152), type: "file" }],
-  }));
+  const { socket } = await startRegistered(
+    t,
+    fakeFilesHandler({
+      listDirectory: async () => ({
+        entries: [{ name: "é".repeat(2_097_152), type: "file" }],
+      }),
+    }),
+  );
 
   sendCall(socket, 1, "listDirectory", { path: "huge" });
 
@@ -222,14 +259,18 @@ await test(
     const started = Promise.withResolvers<void>();
     const finished = Promise.withResolvers<null>();
     t.after(() => finished.resolve(null));
-    const { connection, socket } = await startRegistered(t);
-    connection.handle("deleteFile", async ({ path }) => {
-      if (path !== "slow") {
-        return null;
-      }
-      started.resolve();
-      return finished.promise;
-    });
+    const { socket } = await startRegistered(
+      t,
+      fakeFilesHandler({
+        deleteFile: async ({ path }) => {
+          if (path !== "slow") {
+            return null;
+          }
+          started.resolve();
+          return finished.promise;
+        },
+      }),
+    );
     sendCall(socket, 1, "deleteFile", { path: "slow" });
     await started.promise;
 
@@ -342,16 +383,16 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
   return { host, socket: handshake.socket };
 }
 
-function startConnection(logger: ILogger, registrationTimeoutMs: number) {
-  const container = createConnectionContainer(url, logger, registrationTimeoutMs);
+function startConnection(logger: ILogger, registrationTimeoutMs: number, files: IFilesHandler) {
+  const container = createConnectionContainer(url, logger, registrationTimeoutMs, files);
   const connection = container.get<IAppConnection>(IAppConnection);
   return { connection, services: startServices(container, IHostService) };
 }
 
-async function startRegistered(t: TestContext) {
-  const { connection, services } = startConnection(fakeLogger(), 5_000);
+async function startRegistered(t: TestContext, files: IFilesHandler) {
+  const { services } = startConnection(fakeLogger(), 5_000, files);
   t.after(() => services.dispose(), TIMEOUT);
-  return { connection, socket: await nextRegistration() };
+  return { socket: await nextRegistration() };
 }
 
 async function nextRegistration(): Promise<Duplex> {

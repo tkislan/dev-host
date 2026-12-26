@@ -5,7 +5,11 @@ import type {
   FailureReason,
   ReadFileResult,
 } from "../protocol/host-response.schema.d.ts";
-import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
+import type {
+  PathParams,
+  RecursiveParams,
+  WriteFileParams,
+} from "../protocol/server-request.schema.d.ts";
 
 export interface IConnectionOptions {
   url: URL;
@@ -17,24 +21,6 @@ export interface IConnectionOptions {
 }
 export const IConnectionOptions = Symbol("IConnectionOptions");
 
-export type CallMethod = ServerRequest["method"];
-export type CallParams = { [Request in ServerRequest as Request["method"]]: Request["params"] };
-
-export interface CallResults {
-  listDirectory: DirectoryListing;
-  readFile: ReadFileResult;
-  writeFile: null;
-  deleteFile: null;
-  createDirectory: null;
-  deleteDirectory: null;
-}
-
-export type CallHandler<Method extends CallMethod> = (
-  params: CallParams[Method],
-) => Promise<CallResults[Method]>;
-
-export type CallHandlers = { [Method in CallMethod]?: CallHandler<Method> };
-
 /** What a handler throws for a failure that the server is told about. */
 export class FailedOperation extends Error {
   readonly reason: FailureReason;
@@ -45,12 +31,21 @@ export class FailedOperation extends Error {
   }
 }
 
+/** A `FailedOperation` that a function throws is sent to the server, and any other error ends the host. */
+export interface IFilesHandler {
+  listDirectory(params: PathParams): Promise<DirectoryListing>;
+  readFile(params: PathParams): Promise<ReadFileResult>;
+  writeFile(params: WriteFileParams): Promise<null>;
+  deleteFile(params: PathParams): Promise<null>;
+  createDirectory(params: RecursiveParams): Promise<null>;
+  deleteDirectory(params: RecursiveParams): Promise<null>;
+}
+export const IFilesHandler = Symbol("IFilesHandler");
+
 export interface IAppConnection {
   /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */
   readonly events: EventEmitter<{ registered: [] }>;
   /** Drops the message unless the host is registered. */
   send(message: HostNotification): void;
-  /** A `FailedOperation` from `handler` is sent to the server, and any other error ends the host. */
-  handle<Method extends CallMethod>(method: Method, handler: CallHandler<Method>): void;
 }
 export const IAppConnection = Symbol("IAppConnection");

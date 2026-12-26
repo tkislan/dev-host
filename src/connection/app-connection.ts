@@ -4,13 +4,7 @@ import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type {
-  CallHandler,
-  CallHandlers,
-  CallMethod,
-  IAppConnection,
-  IConnectionOptions,
-} from "./types.ts";
+import type { IAppConnection, IConnectionOptions, IFilesHandler } from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
@@ -22,15 +16,16 @@ export class AppConnection implements IAppConnection, IHostService {
   readonly events = new EventEmitter<{ registered: [] }>();
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
+  private readonly files: IFilesHandler;
   private readonly stop = new AbortController();
-  private readonly handlers: CallHandlers = {};
   private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
   private stopped: Promise<void> | undefined;
 
-  constructor(options: IConnectionOptions, logger: ILogger) {
+  constructor(options: IConnectionOptions, logger: ILogger, files: IFilesHandler) {
     this.options = options;
     this.logger = logger;
+    this.files = files;
   }
 
   activate(): void {
@@ -49,12 +44,6 @@ export class AppConnection implements IAppConnection, IHostService {
     }
   }
 
-  handle<Method extends CallMethod>(method: Method, handler: CallHandler<Method>): void {
-    // TypeScript can't tell that the handler fits the whole map, only a view of it with this one method.
-    const slot: { [Name in Method]?: CallHandler<Name> } = this.handlers;
-    slot[method] = handler;
-  }
-
   private async keepConnected(): Promise<void> {
     const { url, apiKey, retryDelayMs } = this.options;
     const { signal } = this.stop;
@@ -69,7 +58,7 @@ export class AppConnection implements IAppConnection, IHostService {
         onRegistered: () => {
           this.registeredSocket = socket;
           socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.handlers, data)),
+            this.track(answerCall(socket, this.files, data)),
           );
           this.events.emit("registered");
         },

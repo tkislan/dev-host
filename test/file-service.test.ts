@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import {
   closeSync,
   constants,
@@ -19,34 +18,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, mock, test } from "node:test";
-import type {
-  CallHandler,
-  CallHandlers,
-  CallMethod,
-  CallParams,
-  CallResults,
-  IAppConnection,
-} from "../src/connection/types.ts";
+import { afterEach, beforeEach, test } from "node:test";
 import { FileService } from "../src/files/file-service.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 
 let root: string;
-let handlers: CallHandlers;
+let files: FileService;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "dev-host-files-"));
-  handlers = {};
-  const app: IAppConnection = {
-    events: new EventEmitter(),
-    send: mock.fn<IAppConnection["send"]>(),
-    handle<Method extends CallMethod>(method: Method, handler: CallHandler<Method>) {
-      const slot: { [Name in Method]?: CallHandler<Name> } = handlers;
-      slot[method] = handler;
-    },
-  };
-  new FileService(app).activate();
+  files = new FileService();
 });
 
 afterEach(() => {
@@ -63,7 +45,7 @@ await test(
     execFileSync("mkfifo", [inRoot("folder/pipe")]);
     symlinkSync("folder", inRoot("to-folder"));
 
-    const { entries } = await call("listDirectory", { path: inRoot("to-folder") });
+    const { entries } = await files.listDirectory({ path: inRoot("to-folder") });
 
     assert.deepEqual(
       entries.toSorted((a, b) => a.name.localeCompare(b.name)),
@@ -74,13 +56,13 @@ await test(
         { name: "pipe", type: "other" },
       ],
     );
-    await assert.rejects(call("listDirectory", { path: inRoot("missing") }), {
+    await assert.rejects(files.listDirectory({ path: inRoot("missing") }), {
       reason: "notFound",
     });
-    await assert.rejects(call("listDirectory", { path: inRoot("folder/file") }), {
+    await assert.rejects(files.listDirectory({ path: inRoot("folder/file") }), {
       reason: "wrongType",
     });
-    await assert.rejects(call("listDirectory", { path: inRoot("a\0b") }), { reason: "other" });
+    await assert.rejects(files.listDirectory({ path: inRoot("a\0b") }), { reason: "other" });
   },
 );
 
@@ -90,20 +72,20 @@ await test(
   async () => {
     symlinkSync("file", inRoot("link"));
 
-    await call("writeFile", { path: inRoot("link"), content: "AP/+Cg==" });
+    await files.writeFile({ path: inRoot("link"), content: "AP/+Cg==" });
     assert.deepEqual(readFileSync(inRoot("file")), Buffer.from([0x00, 0xff, 0xfe, 0x0a]));
-    assert.deepEqual(await call("readFile", { path: inRoot("link") }), { content: "AP/+Cg==" });
+    assert.deepEqual(await files.readFile({ path: inRoot("link") }), { content: "AP/+Cg==" });
     await write(inRoot("link"), "a");
     assert.equal(readFileSync(inRoot("file"), "utf8"), "a");
     assert(lstatSync(inRoot("link")).isSymbolicLink());
 
-    await call("writeFile", { path: inRoot("empty"), content: "" });
+    await files.writeFile({ path: inRoot("empty"), content: "" });
     assert.equal(readFileSync(inRoot("empty"), "utf8"), "");
-    assert.deepEqual(await call("readFile", { path: inRoot("empty") }), { content: "" });
+    assert.deepEqual(await files.readFile({ path: inRoot("empty") }), { content: "" });
 
     await assert.rejects(write(inRoot("missing/file"), "a"), { reason: "notFound" });
     assert(!existsSync(inRoot("missing")));
-    await assert.rejects(call("readFile", { path: inRoot("missing") }), {
+    await assert.rejects(files.readFile({ path: inRoot("missing") }), {
       reason: "notFound",
       message: /no such file or directory/,
     });
@@ -125,7 +107,7 @@ await test(
     });
 
     for (const path of [pipe, "/dev/null"]) {
-      await assert.rejects(call("readFile", { path }), { reason: "wrongType" }, `read ${path}`);
+      await assert.rejects(files.readFile({ path }), { reason: "wrongType" }, `read ${path}`);
       await assert.rejects(write(path, "a"), { reason: "wrongType" }, `write ${path}`);
     }
   },
@@ -134,10 +116,10 @@ await test(
 await test("writes and reads a file of 2 MiB, and none above that", TIMEOUT, async () => {
   const path = inRoot("file");
   await write(path, Buffer.alloc(2_097_152));
-  assert.equal((await call("readFile", { path })).content.length, 2_796_204);
+  assert.equal((await files.readFile({ path })).content.length, 2_796_204);
 
   truncateSync(path, 2_097_153);
-  await assert.rejects(call("readFile", { path }), { reason: "tooLarge" });
+  await assert.rejects(files.readFile({ path }), { reason: "tooLarge" });
   const larger = inRoot("larger");
   await assert.rejects(write(larger, Buffer.alloc(2_097_153)), { reason: "tooLarge" });
   assert(!existsSync(larger));
@@ -148,13 +130,13 @@ await test("deletes a file, and a link instead of its target", TIMEOUT, async ()
   symlinkSync("target", inRoot("link"));
   mkdirSync(inRoot("folder"));
 
-  await call("deleteFile", { path: inRoot("link") });
+  await files.deleteFile({ path: inRoot("link") });
   assert.deepEqual(readdirSync(root).toSorted(), ["folder", "target"]);
-  await call("deleteFile", { path: inRoot("target") });
+  await files.deleteFile({ path: inRoot("target") });
   assert.deepEqual(readdirSync(root), ["folder"]);
 
-  await assert.rejects(call("deleteFile", { path: inRoot("target") }), { reason: "notFound" });
-  await assert.rejects(call("deleteFile", { path: inRoot("folder") }), { reason: "wrongType" });
+  await assert.rejects(files.deleteFile({ path: inRoot("target") }), { reason: "notFound" });
+  await assert.rejects(files.deleteFile({ path: inRoot("folder") }), { reason: "wrongType" });
 });
 
 await test(
@@ -162,18 +144,18 @@ await test(
   TIMEOUT,
   async () => {
     const nested = inRoot("parent/child");
-    await assert.rejects(call("createDirectory", { path: nested, recursive: false }), {
+    await assert.rejects(files.createDirectory({ path: nested, recursive: false }), {
       reason: "notFound",
     });
     assert.deepEqual(readdirSync(root), []);
 
-    await call("createDirectory", { path: nested, recursive: true });
-    await call("createDirectory", { path: nested, recursive: true });
-    await call("createDirectory", { path: inRoot("single"), recursive: false });
+    await files.createDirectory({ path: nested, recursive: true });
+    await files.createDirectory({ path: nested, recursive: true });
+    await files.createDirectory({ path: inRoot("single"), recursive: false });
 
     assert(statSync(nested).isDirectory());
     assert(statSync(inRoot("single")).isDirectory());
-    await assert.rejects(call("createDirectory", { path: nested, recursive: false }), {
+    await assert.rejects(files.createDirectory({ path: nested, recursive: false }), {
       reason: "alreadyExists",
     });
   },
@@ -189,11 +171,11 @@ await test(
     symlinkSync("../kept", inRoot("folder/link"));
     mkdirSync(inRoot("empty"));
 
-    await call("deleteDirectory", { path: inRoot("empty/"), recursive: false });
-    await assert.rejects(call("deleteDirectory", { path: inRoot("folder"), recursive: false }), {
+    await files.deleteDirectory({ path: inRoot("empty/"), recursive: false });
+    await assert.rejects(files.deleteDirectory({ path: inRoot("folder"), recursive: false }), {
       reason: "notEmpty",
     });
-    await call("deleteDirectory", { path: inRoot("folder"), recursive: true });
+    await files.deleteDirectory({ path: inRoot("folder"), recursive: true });
 
     assert.deepEqual(readdirSync(root), ["kept"]);
     assert.deepEqual(readdirSync(inRoot("kept")), ["file"]);
@@ -211,7 +193,7 @@ await test(
 
     for (const name of ["link", "link/", "link//", "file"]) {
       await assert.rejects(
-        call("deleteDirectory", { path: inRoot(name), recursive: true }),
+        files.deleteDirectory({ path: inRoot(name), recursive: true }),
         { reason: "wrongType" },
         name,
       );
@@ -228,7 +210,7 @@ await test(
   async () => {
     writeFileSync(inRoot("locked"), "", { mode: 0 });
 
-    await assert.rejects(call("readFile", { path: inRoot("locked") }), {
+    await assert.rejects(files.readFile({ path: inRoot("locked") }), {
       reason: "permissionDenied",
     });
   },
@@ -242,9 +224,9 @@ await test(
     writeFileSync(inRoot("file"), "old");
     symlinkSync("file", inRoot("link"));
 
-    const failed = call("readFile", { path: inRoot("missing") });
+    const failed = files.readFile({ path: inRoot("missing") });
     const first = write(inRoot("file"), large);
-    const read = call("readFile", { path: inRoot("link") });
+    const read = files.readFile({ path: inRoot("link") });
     const last = write(inRoot("file"), "last");
 
     await assert.rejects(failed, { reason: "notFound" });
@@ -262,15 +244,6 @@ function inRoot(name: string): string {
   return `${root}/${name}`;
 }
 
-function call<Method extends CallMethod>(
-  method: Method,
-  params: CallParams[Method],
-): Promise<CallResults[Method]> {
-  const handler = handlers[method];
-  assert(handler !== undefined, `No handler for ${method}`);
-  return handler(params);
-}
-
 function write(path: string, content: string | Buffer): Promise<null> {
-  return call("writeFile", { path, content: Buffer.from(content).toString("base64") });
+  return files.writeFile({ path, content: Buffer.from(content).toString("base64") });
 }

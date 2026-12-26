@@ -11,19 +11,18 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { hasCode } from "../common/has-code.ts";
-import type { IHostService } from "../common/types.ts";
-import {
-  FailedOperation,
-  type CallHandler,
-  type CallMethod,
-  type IAppConnection,
-} from "../connection/types.ts";
+import { FailedOperation, type IFilesHandler } from "../connection/types.ts";
 import type {
   DirectoryListing,
   EntryKind,
   FailureReason,
   ReadFileResult,
 } from "../protocol/host-response.schema.d.ts";
+import type {
+  PathParams,
+  RecursiveParams,
+  WriteFileParams,
+} from "../protocol/server-request.schema.d.ts";
 
 // The app has the same limit.
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
@@ -42,39 +41,41 @@ const REASONS = new Map<string, FailureReason>([
  * Carries out the server's file operations one at a time, in the order of the calls, because two writes to a file at
  * once can leave a mix of both.
  */
-export class FileService implements IHostService {
-  private readonly app: IAppConnection;
+export class FileService implements IFilesHandler {
   private turn: Promise<unknown> = Promise.resolve();
 
-  constructor(app: IAppConnection) {
-    this.app = app;
+  listDirectory({ path }: PathParams): Promise<DirectoryListing> {
+    return this.inTurn(() => listDirectory(path));
   }
 
-  activate(): void {
-    this.handle("listDirectory", ({ path }) => listDirectory(path));
-    this.handle("readFile", ({ path }) => readRegularFile(path));
-    this.handle("writeFile", ({ path, content }) => writeRegularFile(path, content));
-    this.handle("deleteFile", async ({ path }) => {
+  readFile({ path }: PathParams): Promise<ReadFileResult> {
+    return this.inTurn(() => readRegularFile(path));
+  }
+
+  writeFile({ path, content }: WriteFileParams): Promise<null> {
+    return this.inTurn(() => writeRegularFile(path, content));
+  }
+
+  deleteFile({ path }: PathParams): Promise<null> {
+    return this.inTurn(async () => {
       await unlink(path);
       return null;
     });
-    this.handle("createDirectory", async ({ path, recursive }) => {
+  }
+
+  createDirectory({ path, recursive }: RecursiveParams): Promise<null> {
+    return this.inTurn(async () => {
       await mkdir(path, { recursive });
       return null;
     });
-    this.handle("deleteDirectory", ({ path, recursive }) => deleteDirectory(path, recursive));
   }
 
-  async dispose(): Promise<void> {
-    await this.turn;
-  }
-
-  private handle<Method extends CallMethod>(method: Method, operation: CallHandler<Method>): void {
-    this.app.handle(method, (params) => this.inTurn(() => withReason(() => operation(params))));
+  deleteDirectory({ path, recursive }: RecursiveParams): Promise<null> {
+    return this.inTurn(() => deleteDirectory(path, recursive));
   }
 
   private inTurn<Result>(operation: () => Promise<Result>): Promise<Result> {
-    const done = this.turn.then(operation);
+    const done = this.turn.then(() => withReason(operation));
     this.turn = done.then(
       () => {},
       () => {},
