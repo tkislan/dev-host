@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { PiSessions } from "../src/session/pi-sessions.ts";
-import { writePiAgentDirectory } from "./pi-agent-directory.ts";
+import { createPiEnvironment } from "./pi-agent-directory.ts";
 
 const TIMEOUT = { timeout: 20_000 };
 const WAIT_LIMIT_MS = 10_000;
@@ -21,7 +21,7 @@ beforeEach(() => {
   agentDirectory = join(root, "agent");
   mkdirSync(folder);
   mkdirSync(agentDirectory);
-  replaceEnvironment(writePiAgentDirectory(agentDirectory));
+  replaceEnvironment(createPiEnvironment(agentDirectory));
   sessions = new PiSessions(folder);
 });
 

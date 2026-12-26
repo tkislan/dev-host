@@ -27,7 +27,6 @@ interface RunningSession {
   ended: Promise<void>;
 }
 
-/** Runs Pi in one folder, and reads the sessions that Pi has stored for it. */
 export class PiSessions implements ISessionsHandler, IHostService {
   private readonly directory: string;
   private readonly running = new Map<string, RunningSession>();
@@ -92,22 +91,17 @@ export class PiSessions implements ISessionsHandler, IHostService {
       throw error;
     }
     const id = session.sessionId;
-    this.running.set(id, { session, ended: this.finish(id, runtime, run) });
+    const ended = finish(runtime, run).finally(() => this.running.delete(id));
+    this.running.set(id, { session, ended });
     return { id };
   }
+}
 
-  private async finish(
-    id: string,
-    runtime: AgentSessionRuntime,
-    run: Promise<void>,
-  ): Promise<void> {
-    try {
-      await run;
-    } finally {
-      await runtime.dispose();
-      // Only now, because the service's `dispose()` waits for the sessions in the map.
-      this.running.delete(id);
-    }
+async function finish(runtime: AgentSessionRuntime, run: Promise<void>): Promise<void> {
+  try {
+    await run;
+  } finally {
+    await runtime.dispose();
   }
 }
 
@@ -132,8 +126,8 @@ const createSession: CreateAgentSessionRuntimeFactory = async ({
   agentDir,
   sessionManager,
 }) => {
-  // Without this option, Pi's SDK trusts every folder and runs the extensions in it.
   const projectTrusted = new ProjectTrustStore(agentDir).get(cwd) ?? false;
+  // Without `projectTrusted`, Pi's SDK trusts every folder and runs the extensions in it.
   const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
   const services = await createAgentSessionServices({ cwd, agentDir, settingsManager });
   const created = await createAgentSessionFromServices({ services, sessionManager });

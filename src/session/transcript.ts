@@ -5,7 +5,6 @@ type Message = SessionMessageEntry["message"];
 type UserMessage = Extract<Message, { role: "user" }>;
 type AssistantMessage = Extract<Message, { role: "assistant" }>;
 
-/** Keeps the prompts, the answers and the tools' results, without their images. */
 export function toTranscript(entries: SessionEntry[]): TranscriptEntry[] {
   return entries.flatMap((entry) => (entry.type === "message" ? toTranscriptEntries(entry) : []));
 }

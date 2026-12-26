@@ -38,7 +38,6 @@ function textOf(content: string | { type: string; text?: string }[]): string {
   return typeof content === "string" ? content : content.map(({ text }) => text ?? "").join("");
 }
 
-/** Runs the prompt `run <command>` in `bash`, fails on `fail`, and answers anything else with `Done`. */
 export default function registerFakeModel(pi: ExtensionAPI): void {
   pi.registerProvider(faux.provider);
 }

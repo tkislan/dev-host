@@ -37,7 +37,7 @@ export async function answerCall(
   socket.send(text);
 }
 
-// Pi stores half of an emoji where a tool cut a string, and the app can't parse a message that contains one.
+// The app can't parse a message that contains half of an emoji.
 function toWellFormed(_key: string, value: unknown): unknown {
   return typeof value === "string" ? value.toWellFormed() : value;
 }

@@ -23,7 +23,7 @@ import { createConnectionContainer, REGISTRATION } from "./connection-container.
 import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeLogger } from "./fake-logger.ts";
 import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
-import { writePiAgentDirectory } from "./pi-agent-directory.ts";
+import { createPiEnvironment } from "./pi-agent-directory.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
 const NAME_TAKEN_CLOSE_FRAME = Buffer.from([
@@ -370,7 +370,7 @@ await test(
   TIMEOUT,
   async (t) => {
     const directory = temporaryDirectory(t);
-    const environment = writePiAgentDirectory(temporaryDirectory(t));
+    const environment = createPiEnvironment(temporaryDirectory(t));
     const { socket } = await startHost(t, directory, "info", environment);
     await confirmRegistration(socket);
 

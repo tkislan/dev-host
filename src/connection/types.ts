@@ -49,7 +49,7 @@ export const IFilesHandler = Symbol("IFilesHandler");
 
 /** Its functions fail as those of `IFilesHandler` do. */
 export interface ISessionsHandler {
-  /** Finishes once Pi has accepted the prompt, without waiting for the answer. */
+  /** Finishes once Pi has accepted the prompt. */
   startSession(params: StartSessionParams): Promise<StartedSession>;
   listSessions(): Promise<SessionList>;
   readSession(params: SessionParams): Promise<SessionTranscript>;

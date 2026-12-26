@@ -88,5 +88,5 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
 - **`bindExtensions({})` binds with `mode: "print"`**, and without a `uiContext`, `ctx.hasUI` is `false`.
 - **Pi can store half of a surrogate pair**, in a prompt, in an answer's text, thinking, tool arguments and
   `errorMessage`, and in the result of an extension's tool: it stores what it gets. `JSON.stringify` writes the half as
-  an escape such as `\ud83d`, which the app's parser refuses, so the host replaces it in every answer. Where the built-in
-  `bash`, `read` and `grep` cut a long line of emoji, no emoji was cut in two.
+  an escape such as `\ud83d`, which the app's parser refuses, so the host replaces it in every text it sends. Where the
+  built-in `bash`, `read` and `grep` cut a long line of emoji, no emoji was cut in two.
