@@ -1,7 +1,7 @@
 import { Container } from "inversify";
-import { ILogger } from "../src/common/types.ts";
-import { connectionModule } from "../src/connection/service-registry.ts";
-import { IConnectionOptions, IFilesHandler, ISessionsHandler } from "../src/connection/types.ts";
+import { ILogger } from "../common/types.ts";
+import { connectionModule } from "./service-registry.ts";
+import { IConnectionOptions, IFilesHandler, ISessionsHandler } from "./types.ts";
 
 export const REGISTRATION = { name: "build-box", hostname: "ip-10-0-0-1" };
 

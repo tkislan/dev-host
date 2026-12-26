@@ -7,7 +7,7 @@ import {
   fauxThinking,
   fauxToolCall,
   type FauxResponseFactory,
-} from "../node_modules/@earendil-works/pi-ai/dist/providers/faux.js";
+} from "../../node_modules/@earendil-works/pi-ai/dist/providers/faux.js";
 
 const faux = fauxProvider({ provider: "fake", models: [{ id: "fake-1", reasoning: true }] });
 

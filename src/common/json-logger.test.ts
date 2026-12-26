@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { JsonLogger, type ILogOutput, type LogLevel } from "../src/common/json-logger.ts";
-import type { ILogger } from "../src/common/types.ts";
+import { JsonLogger, type ILogOutput, type LogLevel } from "./json-logger.ts";
+import type { ILogger } from "./types.ts";
 
 const TIME = "TIME";
 const ISO_TIME_REGEX = /^\{"time":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/;

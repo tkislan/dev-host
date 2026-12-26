@@ -1,4 +1,4 @@
-# 0012: Load a folder's `.pi` resources only when it is trusted
+# 0013: Load a folder's `.pi` resources only when it is trusted
 
 - Status: Accepted
 - Date: 2026-12-26

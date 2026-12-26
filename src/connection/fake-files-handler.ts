@@ -1,4 +1,4 @@
-import type { IFilesHandler } from "../src/connection/types.ts";
+import type { IFilesHandler } from "./types.ts";
 
 export function fakeFilesHandler(overrides: Partial<IFilesHandler> = {}): IFilesHandler {
   return {

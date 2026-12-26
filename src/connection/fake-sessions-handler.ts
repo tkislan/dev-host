@@ -1,4 +1,4 @@
-import type { ISessionsHandler } from "../src/connection/types.ts";
+import type { ISessionsHandler } from "./types.ts";
 
 export function fakeSessionsHandler(): ISessionsHandler {
   return {

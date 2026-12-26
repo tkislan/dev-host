@@ -1,5 +1,5 @@
 import { mock } from "node:test";
-import type { ILogger } from "../src/common/types.ts";
+import type { ILogger } from "./types.ts";
 
 export function fakeLogger() {
   return {

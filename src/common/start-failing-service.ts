@@ -1,7 +1,7 @@
 import { Container } from "inversify";
-import { JsonLogger } from "../src/common/json-logger.ts";
-import { startServices } from "../src/common/start-services.ts";
-import { IHostService, ILogger } from "../src/common/types.ts";
+import { JsonLogger } from "./json-logger.ts";
+import { startServices } from "./start-services.ts";
+import { IHostService, ILogger } from "./types.ts";
 
 const container = new Container({ defaultScope: "Singleton" });
 container.bind<ILogger>(ILogger).toConstantValue(new JsonLogger("info", process.stdout));

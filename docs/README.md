@@ -19,7 +19,7 @@ which made the host.
 - [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
-- [0012: Load a folder's `.pi` resources only when it is trusted](adr/0012-load-a-folders-pi-resources-only-when-trusted.md)
+- [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
 
 ## Knowledge
 
