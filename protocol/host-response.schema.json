@@ -51,6 +51,15 @@
               "$ref": "#/$defs/ReadFileResult"
             },
             {
+              "$ref": "#/$defs/StartedSession"
+            },
+            {
+              "$ref": "#/$defs/SessionList"
+            },
+            {
+              "$ref": "#/$defs/SessionTranscript"
+            },
+            {
               "type": "null"
             }
           ]
@@ -64,17 +73,76 @@
     }
   ],
   "$defs": {
+    "AssistantContent": {
+      "description": "One block of an assistant's answer.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "thinking"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": true,
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "toolCall"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "name",
+            "arguments"
+          ]
+        }
+      ]
+    },
     "CallError": {
       "description": "The JSON-RPC error object of a failed call.",
       "type": "object",
       "properties": {
         "code": {
-          "description": "1 for a failed file operation, -32601 for a call that is unknown or doesn't match the schema.",
+          "description": "1 for a failed operation, -32601 for a call that is unknown or doesn't match the schema.",
           "type": "integer",
           "format": "int32"
         },
         "data": {
-          "description": "Why a file operation failed.",
+          "description": "Why the operation failed.",
           "anyOf": [
             {
               "$ref": "#/$defs/FailureReason"
@@ -135,7 +203,7 @@
       ]
     },
     "FailureReason": {
-      "description": "The `data` of a failed file operation's error.",
+      "description": "The `data` of a failed operation's error.",
       "type": "string",
       "enum": [
         "notFound",
@@ -158,6 +226,178 @@
       },
       "required": [
         "content"
+      ]
+    },
+    "SessionList": {
+      "description": "The Pi sessions of the folder the host was started in, the latest activity first.",
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionSummary"
+          }
+        }
+      },
+      "required": [
+        "sessions"
+      ]
+    },
+    "SessionSummary": {
+      "description": "One session of a list.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session.",
+          "type": "string"
+        },
+        "modifiedAt": {
+          "description": "The time of the latest activity, in ISO 8601.",
+          "type": "string"
+        },
+        "running": {
+          "description": "Whether the host itself is running the session.",
+          "type": "boolean"
+        },
+        "title": {
+          "description": "The start of the first prompt.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "modifiedAt",
+        "running"
+      ]
+    },
+    "SessionTranscript": {
+      "description": "The prompts, answers and tool results of a session's current branch, as far as Pi has stored them.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "description": "The oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TranscriptEntry"
+          }
+        },
+        "running": {
+          "description": "Whether the host itself is running the session.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "running",
+        "entries"
+      ]
+    },
+    "StartedSession": {
+      "description": "The `result` of a `startSession` call.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "TranscriptEntry": {
+      "description": "One message without its images, with Pi's ID of the entry and its time in ISO 8601.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "user"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "timestamp",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "content": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AssistantContent"
+              }
+            },
+            "error": {
+              "description": "Why the answer failed or was aborted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "assistant"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "timestamp",
+            "content"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "isError": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string"
+            },
+            "toolCallId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "toolResult"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "timestamp",
+            "toolCallId",
+            "text",
+            "isError"
+          ]
+        }
       ]
     }
   }

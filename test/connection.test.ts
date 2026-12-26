@@ -22,6 +22,8 @@ import type { HostResponse } from "../src/protocol/host-response.schema.d.ts";
 import { createConnectionContainer, REGISTRATION } from "./connection-container.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeLogger } from "./fake-logger.ts";
+import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
+import { writePiAgentDirectory } from "./pi-agent-directory.ts";
 
 const NAME_TAKEN = Buffer.from("name is taken");
 const NAME_TAKEN_CLOSE_FRAME = Buffer.from([
@@ -346,6 +348,37 @@ await test(
   },
 );
 
+await test(
+  "runs a session in the folder it was started in, and reads and lists it",
+  TIMEOUT,
+  async (t) => {
+    const directory = temporaryDirectory(t);
+    const environment = writePiAgentDirectory(temporaryDirectory(t));
+    const { socket } = await startHost(t, directory, "info", environment);
+    await confirmRegistration(socket);
+
+    sendCall(socket, 1, "startSession", { prompt: "run pwd" });
+    const started = await receiveResult(socket);
+    assert("id" in started);
+    const { id } = started;
+    let transcript = await readSession(socket, id);
+    while (transcript.running) {
+      await delay(10);
+      transcript = await readSession(socket, id);
+    }
+    const output = transcript.entries.find((entry) => entry.type === "toolResult");
+    assert.equal(output?.text, `${directory}\n`);
+
+    sendCall(socket, 3, "listSessions");
+    const listed = await receiveResult(socket);
+    assert("sessions" in listed);
+    assert.deepEqual(
+      listed.sessions.map(({ modifiedAt: _modifiedAt, ...session }) => session),
+      [{ id, title: "run pwd", running: false }],
+    );
+  },
+);
+
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));
 
@@ -364,12 +397,18 @@ function temporaryDirectory(t: TestContext): string {
   return directory;
 }
 
-async function startHost(t: TestContext, directory: string, logLevel = "info") {
+async function startHost(
+  t: TestContext,
+  directory: string,
+  logLevel = "info",
+  environment: NodeJS.ProcessEnv = {},
+) {
   const keyFile = join(directory, "api-key");
   writeFileSync(keyFile, "key-1");
   const host = spawn(process.execPath, [join(import.meta.dirname, "../src/main.ts")], {
     cwd: directory,
     env: {
+      ...environment,
       MISSION_CONTROL_URL: url,
       MISSION_CONTROL_API_KEY_FILE: keyFile,
       DEV_HOST_LOG_LEVEL: logLevel,
@@ -384,7 +423,13 @@ async function startHost(t: TestContext, directory: string, logLevel = "info") {
 }
 
 function startConnection(logger: ILogger, registrationTimeoutMs: number, files: IFilesHandler) {
-  const container = createConnectionContainer(url, logger, registrationTimeoutMs, files);
+  const container = createConnectionContainer(
+    url,
+    logger,
+    registrationTimeoutMs,
+    files,
+    fakeSessionsHandler(),
+  );
   const connection = container.get<IAppConnection>(IAppConnection);
   return { connection, services: startServices(container, IHostService) };
 }
@@ -447,7 +492,7 @@ function frameHeader(opcode: number, length: number): Buffer {
   return header;
 }
 
-function sendCall(socket: Duplex, id: number, method: string, params: object): void {
+function sendCall(socket: Duplex, id: number, method: string, params?: object): void {
   sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
 }
 
@@ -498,6 +543,20 @@ async function receiveError(socket: Duplex) {
   assert(isHostResponse(message) && "error" in message, "The client sent no error");
   const { code, data } = message.error;
   return { id: message.id, code, data };
+}
+
+async function receiveResult(socket: Duplex) {
+  const message = await receiveMessage(socket);
+  assert(isHostResponse(message) && "result" in message, "The client sent no result");
+  assert(message.result !== null);
+  return message.result;
+}
+
+async function readSession(socket: Duplex, id: string) {
+  sendCall(socket, 2, "readSession", { id });
+  const transcript = await receiveResult(socket);
+  assert("running" in transcript);
+  return transcript;
 }
 
 async function confirmRegistration(socket: Duplex): Promise<unknown> {

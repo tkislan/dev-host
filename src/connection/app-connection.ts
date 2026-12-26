@@ -4,7 +4,12 @@ import type { IHostService, ILogger } from "../common/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
-import type { IAppConnection, IConnectionOptions, IFilesHandler } from "./types.ts";
+import type {
+  IAppConnection,
+  IConnectionOptions,
+  IFilesHandler,
+  ISessionsHandler,
+} from "./types.ts";
 
 const CLOSE_TIMEOUT_MS = 2_000;
 
@@ -17,15 +22,22 @@ export class AppConnection implements IAppConnection, IHostService {
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
   private readonly files: IFilesHandler;
+  private readonly sessions: ISessionsHandler;
   private readonly stop = new AbortController();
   private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
   private stopped: Promise<void> | undefined;
 
-  constructor(options: IConnectionOptions, logger: ILogger, files: IFilesHandler) {
+  constructor(
+    options: IConnectionOptions,
+    logger: ILogger,
+    files: IFilesHandler,
+    sessions: ISessionsHandler,
+  ) {
     this.options = options;
     this.logger = logger;
     this.files = files;
+    this.sessions = sessions;
   }
 
   activate(): void {
@@ -58,7 +70,7 @@ export class AppConnection implements IAppConnection, IHostService {
         onRegistered: () => {
           this.registeredSocket = socket;
           socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.files, data)),
+            this.track(answerCall(socket, this.files, this.sessions, data)),
           );
           this.events.emit("registered");
         },

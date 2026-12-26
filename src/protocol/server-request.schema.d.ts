@@ -46,6 +46,23 @@ export type ServerRequest =
       jsonrpc: "2.0";
       method: "deleteDirectory";
       params: RecursiveParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "startSession";
+      params: StartSessionParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "listSessions";
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "readSession";
+      params: SessionParams;
     };
 
 /**
@@ -73,4 +90,19 @@ export interface RecursiveParams {
    * Creates missing parents and accepts an existing directory, or deletes one with its contents.
    */
   recursive: boolean;
+}
+/**
+ * The prompt of a new session, in a call's `params` or a REST request's body.
+ */
+export interface StartSessionParams {
+  prompt: string;
+}
+/**
+ * The `params` of a `readSession` call.
+ */
+export interface SessionParams {
+  /**
+   * Pi's own ID of the session.
+   */
+  id: string;
 }
