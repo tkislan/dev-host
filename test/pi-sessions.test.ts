@@ -61,7 +61,7 @@ await test(
   async () => {
     mkdirSync(join(agentDirectory, "prompts"));
     writeFileSync(join(agentDirectory, "prompts", "greet.md"), "Say hello");
-    const first = await sessions.startSession({ prompt: `${"a".repeat(199)}😀` });
+    const first = await sessions.startSession({ prompt: "a".repeat(201) });
     await readFinished(first.id);
     const second = await sessions.startSession({ prompt: "/greet" });
     await readFinished(second.id);
@@ -72,7 +72,7 @@ await test(
       listed.sessions.map(({ id, title, running }) => ({ id, title, running })),
       [
         { id: second.id, title: "/greet", running: false },
-        { id: first.id, title: `${"a".repeat(199)}\ufffd`, running: false },
+        { id: first.id, title: "a".repeat(200), running: false },
       ],
     );
   },

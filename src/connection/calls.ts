@@ -30,11 +30,16 @@ export async function answerCall(
   if (call === undefined) {
     return;
   }
-  let text = JSON.stringify(await respond(files, sessions, call));
+  let text = JSON.stringify(await respond(files, sessions, call), toWellFormed);
   if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) {
     text = JSON.stringify(failure(call.id, "tooLarge", "The answer is above 4 MiB"));
   }
   socket.send(text);
+}
+
+// Pi stores half of an emoji where a tool cut a string, and the app can't parse a message that contains one.
+function toWellFormed(_key: string, value: unknown): unknown {
+  return typeof value === "string" ? value.toWellFormed() : value;
 }
 
 async function respond(

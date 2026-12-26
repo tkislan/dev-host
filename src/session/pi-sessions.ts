@@ -60,8 +60,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
     return {
       sessions: sessions.map(({ id, firstMessage, modified }) => ({
         id,
-        // The cut can leave half of an emoji, and the app can't parse a message that contains one.
-        title: firstMessage.slice(0, MAX_TITLE_LENGTH).toWellFormed(),
+        title: firstMessage.slice(0, MAX_TITLE_LENGTH),
         modifiedAt: modified.toISOString(),
         running: this.running.has(id),
       })),

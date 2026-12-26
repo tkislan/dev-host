@@ -254,6 +254,23 @@ await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (
   await assertNothingSent(socket);
 });
 
+await test("replaces half of an emoji, which the app can't parse", TIMEOUT, async (t) => {
+  const { socket } = await startRegistered(
+    t,
+    fakeFilesHandler({
+      listDirectory: async () => ({ entries: [{ name: "a\ud83d", type: "file" }] }),
+    }),
+  );
+
+  sendCall(socket, 1, "listDirectory", { path: "." });
+
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 1,
+    result: { entries: [{ name: "a\ufffd", type: "file" }] },
+  });
+});
+
 await test(
   "drops the answer of a handler that finishes after its connection has ended",
   TIMEOUT,
