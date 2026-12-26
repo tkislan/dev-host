@@ -265,24 +265,16 @@ await test(
   },
 );
 
-await test("changes nothing without a choice for each file in the way", TIMEOUT, async () => {
+await test("changes nothing when files are in the way, and lists them", TIMEOUT, async () => {
   changeFilesForCheckout();
   const before = state();
 
-  for (const { given, choice } of [
-    { given: "no choice", choice: undefined },
-    {
-      given: "a choice without `ignored`",
-      choice: { paths: ["-new*", "file", "moved*"], action: "discard" as const },
-    },
-  ]) {
-    const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({ directory: checkout, branch: "topic" });
 
-    assert(!result.switched, given);
-    assert.deepEqual(result.inTheWay.toSorted(), ["-new*", "file", "ignored", "moved*"], given);
-    assert.deepEqual(state(), before, given);
-    assert.equal(read("ignored"), "mine", given);
-  }
+  assert(!result.switched);
+  assert.deepEqual(result.inTheWay.toSorted(), ["-new*", "file", "ignored", "moved*"]);
+  assert.deepEqual(state(), before);
+  assert.equal(read("ignored"), "mine");
 });
 
 await test("stashes the files in the way, and restores them later", TIMEOUT, async () => {
@@ -292,8 +284,11 @@ await test("stashes the files in the way, and restores them later", TIMEOUT, asy
   // Makes a plain `git stash push -- file` fail, because a line in `file` ended in spaces.
   git(checkout, "config", "apply.whitespace", "error");
 
-  const choice = { paths, action: "stash" as const };
-  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({
+    directory: checkout,
+    branch: "topic",
+    filesInTheWay: "stash",
+  });
 
   assert.deepEqual(result, { switched: true });
   assert.deepEqual(status(), ["## topic", "A  moved-here", "M  staged", " M unstaged", "?? -new#"]);
@@ -318,8 +313,11 @@ await test("discards the files in the way, and nothing else", TIMEOUT, async () 
   changeFilesForCheckout();
   const paths = ["-new*", "file", "ignored", "moved*"];
 
-  const choice = { paths: [...paths, "unstaged"], action: "discard" as const };
-  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({
+    directory: checkout,
+    branch: "topic",
+    filesInTheWay: "discard",
+  });
 
   assert.deepEqual(result, { switched: true });
   assert.deepEqual(status(), ["## topic", "A  moved-here", "M  staged", " M unstaged", "?? -new#"]);
@@ -334,8 +332,11 @@ await test("merges the files in the way into the branch's versions", TIMEOUT, as
   changeStagedAndUnstaged();
   write(checkout, { file: "1\n2\nmine\n" });
 
-  const choice = { paths: ["file"], action: "merge" as const };
-  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({
+    directory: checkout,
+    branch: "topic",
+    filesInTheWay: "merge",
+  });
 
   assert.deepEqual(result, { switched: true });
   assert.deepEqual(status(), ["## topic", " M file", "M  staged", " M unstaged"]);
@@ -348,11 +349,13 @@ await test("refuses to merge a staged rename before it changes anything", TIMEOU
   git(checkout, "mv", "file", "renamed");
   const before = state();
 
-  const choice = { paths: ["file"], action: "merge" as const };
-  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
-    reason: "other",
-    message: "Can't merge a staged deletion or rename: file",
-  });
+  await assert.rejects(
+    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "merge" }),
+    {
+      reason: "other",
+      message: "Can't merge a staged deletion or rename: file",
+    },
+  );
 
   assert.deepEqual(state(), before);
 });
@@ -363,8 +366,11 @@ await test("discards nothing when git still refuses to switch", TIMEOUT, async (
   // Keeps git from stashing the file.
   git(checkout, "update-index", "--assume-unchanged", "unstaged");
 
-  const choice = { paths: ["file", "unstaged"], action: "discard" as const };
-  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({
+    directory: checkout,
+    branch: "topic",
+    filesInTheWay: "discard",
+  });
 
   assert.deepEqual(result, { switched: false, inTheWay: ["unstaged"] });
   assert.equal(read("unstaged"), "mine");
@@ -375,11 +381,13 @@ await test("names the files that it can't merge, and keeps a copy of them", TIME
   commitOnBranch("topic", { file: "topic", new: "topic" });
   write(checkout, { file: "mine", new: "mine" });
 
-  const choice = { paths: ["file", "new"], action: "merge" as const };
-  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
-    reason: "other",
-    message: /Merge conflict in file.*new already exists/s,
-  });
+  await assert.rejects(
+    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "merge" }),
+    {
+      reason: "other",
+      message: /Merge conflict in file.*new already exists/s,
+    },
+  );
 
   assert.deepEqual(status(), ["## topic", "UU file"]);
   assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
@@ -391,8 +399,11 @@ await test("leaves the user's stash alone when it had nothing to stash", TIMEOUT
   const older = stashEntry();
   git(checkout, "rm", "--quiet", "--cached", "file");
 
-  const choice = { paths: ["file"], action: "discard" as const };
-  const result = await service.checkout({ directory: checkout, branch: "topic", choice });
+  const result = await service.checkout({
+    directory: checkout,
+    branch: "topic",
+    filesInTheWay: "discard",
+  });
 
   assert.deepEqual(result, { switched: true });
   assert.equal(stashes(), older);
@@ -445,11 +456,13 @@ await test("refuses a checkout during a merge, which stays in progress", TIMEOUT
   write(checkout, { file: "both" });
   git(checkout, "add", "file");
 
-  const choice = { paths: ["file"], action: "stash" as const };
-  await assert.rejects(service.checkout({ directory: checkout, branch: "topic", choice }), {
-    reason: "other",
-    message: /cannot switch branch while merging/,
-  });
+  await assert.rejects(
+    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "stash" }),
+    {
+      reason: "other",
+      message: /cannot switch branch while merging/,
+    },
+  );
 
   assert.equal(commitOf(checkout, "MERGE_HEAD"), commitOf(checkout, "topic"));
   assert.deepEqual(status(), ["## main...origin/main [ahead 1]", "M  file"]);

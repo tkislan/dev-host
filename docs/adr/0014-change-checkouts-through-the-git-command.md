@@ -49,6 +49,8 @@ password from URLs. It reads everything else through the library, as 0008 says.
 - Plain `git switch` itself changes some files without an error. A file deleted without staging comes back when the
   branch has another version of it, and staged changes can be lost when the branch has a file in place of their folder
   ([details](../kb/git-command.md)).
+- The choice applies to the files that are in the way when it arrives, not to the list that the user saw. Discard can
+  therefore delete a change that an agent has made since then.
 - Merging refuses a file whose deletion or rename is staged, because git would drop the branch's changes to it without
   an error. Restoring such a file from the stash onto a branch that changed it still has that problem.
 - None of the three choices works for an edited file marked `--assume-unchanged` or `--skip-worktree`, for a file that

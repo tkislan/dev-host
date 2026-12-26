@@ -132,24 +132,20 @@ export class GitService {
   }
 
   /**
-   * Switches to a branch, and the uncommitted changes stay as they are. When the branch would overwrite changed, new or
-   * ignored files that the choice doesn't name, nothing changes, and the result lists all files in the way.
+   * Switches to a branch, and the uncommitted changes stay as they are. When the branch would overwrite some of them
+   * and `filesInTheWay` isn't given, nothing changes, and the result lists those files.
    */
-  checkout({ directory, branch, choice }: CheckoutParams): Promise<CheckoutResult> {
+  checkout({ directory, branch, filesInTheWay }: CheckoutParams): Promise<CheckoutResult> {
     return this.inTurn(directory, async ({ repository, root }) => {
       const result = await this.switchBranch(root, branch);
-      if (result.switched || choice === undefined) {
-        return result;
-      }
-      const chosen = new Set(choice.paths);
-      if (result.inTheWay.some((path) => !chosen.has(path))) {
+      if (result.switched || filesInTheWay === undefined) {
         return result;
       }
 
       const files = await repository.statusesAsync();
       const deleted = new Set(files.filter((file) => file.isIndexDeleted).map((file) => file.path));
       const stagedDeletions = result.inTheWay.filter((path) => deleted.has(path));
-      if (choice.action === "merge" && stagedDeletions.length > 0) {
+      if (filesInTheWay === "merge" && stagedDeletions.length > 0) {
         // After a staged rename, git would drop the branch's changes to the file without an error.
         throw new FailedOperation(
           "other",
@@ -160,11 +156,11 @@ export class GitService {
       const [entryBefore] = await this.readStash(root);
       await this.stash(root, stagedDeletions, branch, result.inTheWay);
       const retried = await this.switchBranch(root, branch);
-      if (retried.switched && choice.action !== "stash") {
+      if (retried.switched && filesInTheWay !== "stash") {
         const [entryAfter] = await this.readStash(root);
         // `git stash push` can succeed without making an entry, and the newest one is then the user's.
         if (entryAfter !== undefined && entryAfter.id !== entryBefore?.id) {
-          await this.git(root, ...STASH, choice.action === "merge" ? "pop" : "drop");
+          await this.git(root, ...STASH, filesInTheWay === "merge" ? "pop" : "drop");
         }
       }
       return retried;
