@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test, type Mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { IAppConnection } from "../src/connection/types.ts";
-import { GitStatusReporter } from "../src/git/git-status-reporter.ts";
-import type { GitStatus } from "../src/protocol/host-notification.schema.d.ts";
-import { fakeLogger } from "./fake-logger.ts";
+import type { IAppConnection } from "../connection/types.ts";
+import { GitStatusReporter } from "./git-status-reporter.ts";
+import type { GitStatus } from "../protocol/host-notification.schema.d.ts";
+import { fakeLogger } from "../common/fake-logger.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const WAIT_LIMIT_MS = 5_000;

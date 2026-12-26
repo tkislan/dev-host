@@ -69,6 +69,11 @@ Each of the four schema files in `protocol/` is a copy of the file with the same
 Change it there first, copy it from a merged commit, and name that commit in the commit message. The types in
 `src/protocol/` are generated from the copies, and CI fails when they don't match.
 
+The tests of `src/<path>/<name>.ts` are in `<name>.test.ts` beside it, also when they use files, sockets, or child
+processes: each test makes its own temporary folder and takes a free port, so nothing is shared between them. Files that
+only tests use, such as `src/connection/fake-app.ts`, are beside them too. A top-level `tests/` is only for end-to-end
+tests that can't be isolated like that; there are none yet.
+
 Tests that need Pi run it with [its fake model](docs/kb/pi-with-a-fake-model.md), so they need no account, key, or
 network.
 
@@ -108,9 +113,9 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
   and returns the call's `result`. It throws a `FailedOperation` with a reason for a failure to report: any other error
   ends the host.
 - Everything that is injected has an interface and a symbol of the same name.
-- Services are plain classes that take their dependencies in the constructor. In `src/`, only the registries,
-  `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may import
-  `inversify`.
+- Services are plain classes that take their dependencies in the constructor. Apart from tests and their helpers, only
+  the registries, `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may
+  import `inversify`.
 - A constructor has no side effects. Start the work in `activate()`, and end everything it started in `dispose()`.
 - Set `defaultScope: "Singleton"` on every container. A child container doesn't inherit it.
 - Log only through the injected `ILogger`.

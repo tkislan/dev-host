@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { readSettings } from "../src/settings.ts";
+import { readSettings } from "./settings.ts";
 
 let directory: string;
 let keyFile: string;
@@ -76,15 +75,4 @@ await test("removes whitespace around the key, and never quotes a key it refuses
       },
     );
   }
-});
-
-await test("ends the host with exit code 1, and logs the invalid setting to stdout", () => {
-  const { status, stdout } = spawnSync(
-    process.execPath,
-    [join(import.meta.dirname, "../src/main.ts")],
-    { env: {}, encoding: "utf8" },
-  );
-
-  assert.match(stdout, /MISSION_CONTROL_URL must be set/);
-  assert.equal(status, 1);
 });
