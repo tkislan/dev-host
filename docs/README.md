@@ -46,8 +46,9 @@ which made the host.
 
 - How is the host installed once Node, a checkout and `npm ci` on every machine are too much to ask? An archive with its
   own `node` worked, a single executable didn't ([what was tried](kb/standalone-executable.md)).
-- What does the host do when it is started with arguments? It ignores them, so Pi's example extension `subagent` would
-  start a second host instead of a subagent ([why](kb/pi-subagents.md)). This has to be settled before it runs sessions.
+- What does the host do when it is started with arguments? It ignores them, so Pi's example extension `subagent` starts
+  a second host instead of a subagent, and its session waits forever ([why](kb/pi-subagents.md)). Until this is settled,
+  the host doesn't support subagents.
 - Which folders may the app start sessions in? Its file operations reach every path that the host's user can
   ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
 - Once a session outlives its run, should it keep Pi's default cache warming (`idle`), which can make paid requests for
