@@ -16,14 +16,17 @@ which made the host.
 - [0006: Answer Pi's questions only through its dialogs](adr/0006-answer-questions-only-through-dialogs.md)
 - [0007: Read the API key from a file](adr/0007-read-the-api-key-from-a-file.md)
 - [0008: Read git through `@napi-rs/simple-git`](adr/0008-read-git-through-simple-git.md)
-- [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
+- [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md), partly superseded by 0015
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
 - [0012: Ship no standalone executable for now](adr/0012-ship-no-standalone-executable-for-now.md)
+- [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
+- [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
 
 ## Knowledge
 
-- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, project trust, provider sign-in, worker threads
+- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, project trust,
+  provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
@@ -43,12 +46,14 @@ which made the host.
 
 - How is the host installed once Node, a checkout and `npm ci` on every machine are too much to ask? An archive with its
   own `node` worked, a single executable didn't ([what was tried](kb/standalone-executable.md)).
-- What does the host do when it is started with arguments? It ignores them, so Pi's example extension `subagent` would
-  start a second host instead of a subagent ([why](kb/pi-subagents.md)). This has to be settled before it runs sessions.
+- What does the host do when it is started with arguments? It ignores them, so Pi's example extension `subagent` starts
+  a second host instead of a subagent, and its session waits forever ([why](kb/pi-subagents.md)). Until this is settled,
+  the host doesn't support subagents.
 - Which folders may the app start sessions in? Its file operations reach every path that the host's user can
   ([pi-mission-control's 0046](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0046-reach-every-file-of-the-hosts-user.md)).
-- Should headless sessions keep Pi's default cache warming (`idle`), which can make paid requests for up to 30
-  minutes after each run, or warm only during runs (`streaming`)?
+- Once a session outlives its run, should it keep Pi's default cache warming (`idle`), which can make paid requests for
+  up to 30 minutes after each run, or warm only during runs (`streaming`)? For now, the host ends a session with its
+  run, and the warming with it.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).

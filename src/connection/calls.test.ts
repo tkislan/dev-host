@@ -10,7 +10,6 @@ import { Compile } from "typebox/compile";
 import hostResponseSchema from "../../protocol/host-response.schema.json" with { type: "json" };
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
-import { IHostService } from "../common/types.ts";
 import { FileService } from "../files/file-service.ts";
 import type { HostResponse } from "../protocol/host-response.schema.d.ts";
 import { createConnectionContainer } from "./connection-test-container.ts";
@@ -28,6 +27,7 @@ import {
   type FakeApp,
 } from "./fake-app.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
+import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
 import { FailedOperation, type IFilesHandler } from "./types.ts";
 
 const TIMEOUT = { timeout: 10_000 };
@@ -129,6 +129,23 @@ await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (
   await assertNothingSent(socket);
 });
 
+await test("replaces half of an emoji, which the app can't parse", TIMEOUT, async (t) => {
+  const { socket } = await startRegistered(
+    t,
+    fakeFilesHandler({
+      listDirectory: async () => ({ entries: [{ name: "a\ud83d", type: "file" }] }),
+    }),
+  );
+
+  sendCall(socket, 1, "listDirectory", { path: "." });
+
+  assert.deepEqual(await receiveMessage(socket), {
+    jsonrpc: "2.0",
+    id: 1,
+    result: { entries: [{ name: "a\ufffd", type: "file" }] },
+  });
+});
+
 await test(
   "drops the answer of a handler that finishes after its connection has ended",
   TIMEOUT,
@@ -184,8 +201,14 @@ function temporaryDirectory(t: TestContext): string {
 }
 
 async function startRegistered(t: TestContext, files: IFilesHandler) {
-  const container = createConnectionContainer(app.url, fakeLogger(), 5_000, files);
-  const services = startServices(container, IHostService);
+  const container = createConnectionContainer(
+    app.url,
+    fakeLogger(),
+    5_000,
+    files,
+    fakeSessionsHandler(),
+  );
+  const services = startServices(container);
   t.after(() => services.dispose(), TIMEOUT);
   return { socket: await nextRegistration() };
 }
