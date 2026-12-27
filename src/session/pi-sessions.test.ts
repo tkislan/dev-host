@@ -149,6 +149,19 @@ await test("starts no session when an extension can't be loaded", TIMEOUT, async
   assert.deepEqual(await sessions.listSessions(), { sessions: [] });
 });
 
+await test("starts no session when Pi refuses an extension's provider", TIMEOUT, async () => {
+  mkdirSync(join(agentDirectory, "extensions"));
+  writeFileSync(
+    join(agentDirectory, "extensions", "provider.ts"),
+    `export default (pi) => pi.registerProvider("other", { models: [{ id: "other-1" }] });`,
+  );
+
+  await assert.rejects(sessions.startSession({ prompt: "hi" }), {
+    reason: "other",
+    message: /provider\.ts/,
+  });
+});
+
 await test(
   "ends a running session when the host stops, without waiting for an earlier one that is still starting, and then ends that one too",
   TIMEOUT,

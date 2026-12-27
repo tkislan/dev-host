@@ -103,6 +103,10 @@ const createSession: CreateAgentSessionRuntimeFactory = async ({
     // Pi's CLI refuses to start too, because the extension can be one that blocks dangerous commands.
     throw new Error(`Failed to load extension "${failed.path}": ${failed.error}`);
   }
+  const refused = services.diagnostics.find(({ type }) => type === "error");
+  if (refused !== undefined) {
+    throw new Error(refused.message);
+  }
   const created = await createAgentSessionFromServices({ services, sessionManager });
   return { ...created, services, diagnostics: services.diagnostics };
 };

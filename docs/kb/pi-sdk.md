@@ -95,7 +95,9 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
   the other.
 - **An extension that can't be loaded doesn't stop the SDK.** The CLI exits with code 1. The SDK only records the
   failure in `resourceLoader.getExtensions().errors`, and the session would run without the extension, so the host
-  checks that list itself.
+  checks that list itself. A provider or virtual model that Pi refuses to register is recorded elsewhere, as an `error`
+  in the services' `diagnostics`, and the session could run with another model. The host checks for those too. An
+  invalid `models.json` is only a `warning` there, and the CLI goes on as well.
 - **An extension's code is loaded once for each process.** After an edit, the next session still ran the old version.
 - **Pi's `httpProxy` setting had no effect.** The CLI's request to the model went to the proxy, and the host's didn't.
 - **`bindExtensions({})` binds with `mode: "print"`**, and without a `uiContext`, `ctx.hasUI` is `false`.
