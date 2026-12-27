@@ -1,5 +1,6 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { IHostService } from "../common/types.ts";
+import type { IConfig } from "../config/types.ts";
 import { FailedOperation, type ISessionsHandler } from "../connection/types.ts";
 import type {
   SessionList,
@@ -7,7 +8,6 @@ import type {
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
 import type { SessionParams, StartSessionParams } from "../protocol/server-request.schema.d.ts";
-import { getSessionDirectory } from "./session-directory.ts";
 import { toTranscript } from "./transcript.ts";
 import type { ISession, ISessionFactory } from "./types.ts";
 
@@ -16,12 +16,14 @@ const MAX_TITLE_LENGTH = 200;
 export class PiSessions implements ISessionsHandler, IHostService {
   private readonly directory: string;
   private readonly factory: ISessionFactory;
+  private readonly config: IConfig;
   private readonly sessions = new Map<string, ISession>();
   private disposed = false;
 
-  constructor(directory: string, factory: ISessionFactory) {
+  constructor(directory: string, factory: ISessionFactory, config: IConfig) {
     this.directory = directory;
     this.factory = factory;
+    this.config = config;
   }
 
   activate(): void {}
@@ -54,7 +56,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
   async listSessions(): Promise<SessionList> {
     // Looked up before Pi's store: a session that Pi stores and that ends meanwhile would be in neither.
     const running = [...this.sessions.values()].filter(({ state }) => state === "running");
-    const stored = await SessionManager.list(this.directory, getSessionDirectory());
+    const stored = await SessionManager.list(this.directory, this.config.pi.sessionDirectory);
     const storedIds = new Set(stored.map(({ id }) => id));
     const listed = [
       ...stored.map(({ id, firstMessage, modified }) => ({ id, title: firstMessage, modified })),
@@ -79,13 +81,17 @@ export class PiSessions implements ISessionsHandler, IHostService {
     if (session?.state === "running") {
       return { running: true, entries: toTranscript(session.entries()) };
     }
-    const stored = openStoredSession(this.directory, id);
+    const stored = openStoredSession(this.directory, id, this.config.pi.sessionDirectory);
     return { running: false, entries: toTranscript(stored.getBranch()) };
   }
 }
 
-function openStoredSession(directory: string, id: string): SessionManager {
-  const path = SessionManager.findById(directory, id, getSessionDirectory());
+function openStoredSession(
+  directory: string,
+  id: string,
+  sessionDirectory: string | undefined,
+): SessionManager {
+  const path = SessionManager.findById(directory, id, sessionDirectory);
   if (path === undefined) {
     throw new FailedOperation("notFound", `There is no session ${id}`);
   }

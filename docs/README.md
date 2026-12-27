@@ -23,6 +23,7 @@ which made the host.
 - [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
 - [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
 - [0016: Update dependencies with Renovate, minor and patch versions in one pull request](adr/0016-update-dependencies-with-renovate.md)
+- [0017: Read the environment in one config service, with TypeBox](adr/0017-read-the-environment-in-one-config-service.md)
 
 ## Knowledge
 
@@ -36,6 +37,7 @@ which made the host.
 - [Node's file functions](kb/files.md): creating and deleting, paths with links, `..` or NUL bytes, overlapping writes,
   `/proc`, base64, and FIFOs
 - [Inversify](kb/inversify.md): what the typecheck misses, and child containers
+- [TypeBox](kb/typebox.md): decoding `process.env` empties it, messages of its own, and what its errors hold
 - [Writing the log to stdout](kb/stdout.md): readers that go away or hang, and exiting
 - [Node's test runner](kb/node-test.md): when a file's hooks run, and a loop that `timeout` can't end
 - [Packing the host with its own Node](kb/standalone-executable.md): what was tried, and what broke with Pi's extensions

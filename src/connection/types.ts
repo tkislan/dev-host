@@ -1,5 +1,5 @@
 import type { EventEmitter } from "node:events";
-import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
+import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import type {
   DirectoryListing,
   FailureReason,
@@ -17,9 +17,7 @@ import type {
 } from "../protocol/server-request.schema.d.ts";
 
 export interface IConnectionOptions {
-  url: URL;
-  apiKey: string;
-  registration: Registration;
+  hostname: string;
   /** How long the server has to confirm the registration, from the start of a connection attempt. */
   registrationTimeoutMs: number;
   retryDelayMs: number;

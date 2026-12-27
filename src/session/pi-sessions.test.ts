@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { fakeConfig, type ConfigOverrides } from "../config/fake-config.ts";
+import { IConfig } from "../config/types.ts";
 import { createPiEnvironment } from "./pi-agent-directory.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { sessionModules } from "./service-registry.ts";
@@ -137,11 +139,11 @@ await test("reads a stored message without content as an empty one", TIMEOUT, as
 });
 
 await test(
-  "stores its sessions in the folder that PI_CODING_AGENT_SESSION_DIR names, and finds them there",
+  "stores its sessions in the configured folder, and finds them there",
   TIMEOUT,
   async () => {
     const sessionDirectory = join(root, "sessions");
-    process.env.PI_CODING_AGENT_SESSION_DIR = sessionDirectory;
+    sessions = createSessions({ pi: { sessionDirectory } });
 
     const { id } = await sessions.startSession({ prompt: "hi" });
 
@@ -320,9 +322,11 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   assert(existsSync(marker));
 });
 
-function createSessions(): PiSessions {
+function createSessions(overrides?: ConfigOverrides): PiSessions {
+  const config = fakeConfig(overrides);
   const host = new Container({ defaultScope: "Singleton" });
-  return new PiSessions(folder, new SessionFactory(host, sessionModules));
+  host.bind<IConfig>(IConfig).toConstantValue(config);
+  return new PiSessions(folder, new SessionFactory(host, sessionModules), config);
 }
 
 /**

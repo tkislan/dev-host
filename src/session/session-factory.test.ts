@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { fakeLogger } from "../common/fake-logger.ts";
 import { ILogger } from "../common/types.ts";
+import { fakeConfig } from "../config/fake-config.ts";
 import { PiSession } from "./pi-session.ts";
 import { SessionFactory } from "./session-factory.ts";
 import { ISession, ISessionOptions } from "./types.ts";
@@ -14,7 +15,7 @@ await test("gives each session the host's services, and one instance of each ser
   const IPart = Symbol("IPart");
   const createSession = mock.fn(
     (options: ISessionOptions, _logger: ILogger, _part: object, _samePart: object) =>
-      new PiSession(options),
+      new PiSession(options, fakeConfig()),
   );
   const sessionModule = new ContainerModule(({ bind }) => {
     bind<object>(IPart).toResolvedValue(() => ({}));

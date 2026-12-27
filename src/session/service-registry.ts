@@ -1,5 +1,6 @@
 import { ContainerModule, type Container } from "inversify";
 import { IHostService } from "../common/types.ts";
+import { IConfig } from "../config/types.ts";
 import { ISessionsHandler } from "../connection/types.ts";
 import { PiSession } from "./pi-session.ts";
 import { PiSessions } from "./pi-sessions.ts";
@@ -8,8 +9,8 @@ import { ISession, ISessionFactory, ISessionOptions } from "./types.ts";
 
 const piSessionModule = new ContainerModule(({ bind }) => {
   bind<ISession>(ISession).toResolvedValue(
-    (options: ISessionOptions) => new PiSession(options),
-    [ISessionOptions],
+    (options: ISessionOptions, config: IConfig) => new PiSession(options, config),
+    [ISessionOptions, IConfig],
   );
 });
 
@@ -22,8 +23,8 @@ export function createSessionModule(host: Container): ContainerModule {
       () => new SessionFactory(host, sessionModules),
     );
     bind<ISessionsHandler>(ISessionsHandler).toResolvedValue(
-      (factory: ISessionFactory) => new PiSessions(process.cwd(), factory),
-      [ISessionFactory],
+      (factory: ISessionFactory, config: IConfig) => new PiSessions(process.cwd(), factory, config),
+      [ISessionFactory, IConfig],
     );
     bind<IHostService>(IHostService).toService(ISessionsHandler);
   });

@@ -1,5 +1,7 @@
 import { Container } from "inversify";
 import { ILogger } from "../common/types.ts";
+import { fakeConfig } from "../config/fake-config.ts";
+import { IConfig } from "../config/types.ts";
 import { connectionModule } from "./service-registry.ts";
 import { IConnectionOptions, IFilesHandler, ISessionsHandler } from "./types.ts";
 
@@ -16,10 +18,14 @@ export function createConnectionContainer(
   container.bind<ILogger>(ILogger).toConstantValue(logger);
   container.bind<IFilesHandler>(IFilesHandler).toConstantValue(files);
   container.bind<ISessionsHandler>(ISessionsHandler).toConstantValue(sessions);
+  container.bind<IConfig>(IConfig).toConstantValue(
+    fakeConfig({
+      missionControl: { url: new URL(url), apiKey: "key-1" },
+      host: { name: REGISTRATION.name },
+    }),
+  );
   container.bind<IConnectionOptions>(IConnectionOptions).toConstantValue({
-    url: new URL(url),
-    apiKey: "key-1",
-    registration: REGISTRATION,
+    hostname: REGISTRATION.hostname,
     registrationTimeoutMs,
     retryDelayMs: 10,
   });

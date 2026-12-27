@@ -1,8 +1,9 @@
 import { hostname } from "node:os";
 import { JsonLogger } from "./common/json-logger.ts";
 import { startServices } from "./common/start-services.ts";
+import { readConfig } from "./config/config.ts";
+import type { IConfig } from "./config/types.ts";
 import { createContainer } from "./container.ts";
-import { readSettings, type Settings } from "./settings.ts";
 
 const RETRY_DELAY_MS = 5_000;
 // As long as the server waits for `register`.
@@ -12,9 +13,9 @@ const REGISTRATION_TIMEOUT_MS = 10_000;
 process.stdout.on("error", () => {});
 
 const machine = hostname();
-let settings: Settings;
+let config: IConfig;
 try {
-  settings = readSettings(process.env, machine);
+  config = readConfig(process.env, machine);
 } catch (error) {
   new JsonLogger("error", process.stdout).error(
     error instanceof Error ? error.message : String(error),
@@ -28,12 +29,11 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 }
 
 const container = createContainer({
-  logger: new JsonLogger(settings.logLevel, process.stdout),
+  config,
+  logger: new JsonLogger(config.host.logLevel, process.stdout),
   gitStatus: { directory: process.cwd() },
   connection: {
-    url: settings.url,
-    apiKey: settings.apiKey,
-    registration: { name: settings.name, hostname: machine },
+    hostname: machine,
     registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
     retryDelayMs: RETRY_DELAY_MS,
   },
