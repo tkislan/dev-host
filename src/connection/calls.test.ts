@@ -10,7 +10,6 @@ import { Compile } from "typebox/compile";
 import hostResponseSchema from "../../protocol/host-response.schema.json" with { type: "json" };
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
-import { IHostService } from "../common/types.ts";
 import { FileService } from "../files/file-service.ts";
 import type { HostResponse } from "../protocol/host-response.schema.d.ts";
 import { createConnectionContainer } from "./connection-test-container.ts";
@@ -209,7 +208,7 @@ async function startRegistered(t: TestContext, files: IFilesHandler) {
     files,
     fakeSessionsHandler(),
   );
-  const services = startServices(container, IHostService);
+  const services = startServices(container);
   t.after(() => services.dispose(), TIMEOUT);
   return { socket: await nextRegistration() };
 }

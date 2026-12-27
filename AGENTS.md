@@ -100,10 +100,11 @@ ahead of it.
 To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 [how Inversify behaves](docs/kb/inversify.md)):
 
-- Each feature has a folder under `src/` with its own `service-registry.ts`. Load it in `src/container.ts`, or in
-  `src/session/service-registry.ts` when its services belong to a session.
-- Bind a host service under `IHostService` and a session service under `ISessionService`. Never use one symbol for both:
-  a session without services of its own would get the host's, and ending it would stop them.
+- Each feature has a folder under `src/` with its own `service-registry.ts`. Load it in `src/container.ts`, and bind the
+  host's services under `IHostService`.
+- What belongs to one session goes into a module in `sessionModules`, in `src/session/service-registry.ts`, under a
+  symbol of its own. `PiSession` takes it in its constructor, and starts and ends it
+  ([0015](docs/adr/0015-a-session-starts-and-ends-itself.md)).
 - To reach the app, inject `IAppConnection`. Start the work in `activate()` without waiting for the app, and send the
   current state on each `registered` event: it comes again after every reconnect, and `send()` drops what is sent while
   the host isn't registered.
@@ -116,7 +117,8 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 - Services are plain classes that take their dependencies in the constructor. Apart from tests and their helpers, only
   the registries, `src/container.ts`, `src/common/start-services.ts` and the factories that create a child container may
   import `inversify`.
-- A constructor has no side effects. Start the work in `activate()`, and end everything it started in `dispose()`.
+- A constructor has no side effects. A host service starts its work in `activate()`, and ends everything it started in
+  `dispose()`.
 - Set `defaultScope: "Singleton"` on every container. A child container doesn't inherit it.
 - Log only through the injected `ILogger`.
 - In a test, pass fakes to the constructor, or bind them in a container that loads the module under test. Don't patch

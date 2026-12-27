@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
-import { IHostService, type ILogger } from "../common/types.ts";
+import type { ILogger } from "../common/types.ts";
 import { createConnectionContainer, REGISTRATION } from "./connection-test-container.ts";
 import {
   accept,
@@ -145,5 +145,5 @@ function startConnection(logger: ILogger, registrationTimeoutMs: number) {
     fakeSessionsHandler(),
   );
   const connection = container.get<IAppConnection>(IAppConnection);
-  return { connection, services: startServices(container, IHostService) };
+  return { connection, services: startServices(container) };
 }

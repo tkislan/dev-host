@@ -1,15 +1,4 @@
-import {
-  createAgentSessionFromServices,
-  createAgentSessionRuntime,
-  createAgentSessionServices,
-  getAgentDir,
-  ProjectTrustStore,
-  SessionManager,
-  SettingsManager,
-  type AgentSession,
-  type AgentSessionRuntime,
-  type CreateAgentSessionRuntimeFactory,
-} from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { IHostService } from "../common/types.ts";
 import { FailedOperation, type ISessionsHandler } from "../connection/types.ts";
 import type {
@@ -19,89 +8,78 @@ import type {
 } from "../protocol/host-response.schema.d.ts";
 import type { SessionParams, StartSessionParams } from "../protocol/server-request.schema.d.ts";
 import { toTranscript } from "./transcript.ts";
+import type { ISession, ISessionFactory } from "./types.ts";
 
 const MAX_TITLE_LENGTH = 200;
 
-interface RunningSession {
-  session: AgentSession;
-  ended: Promise<void>;
-}
-
 export class PiSessions implements ISessionsHandler, IHostService {
   private readonly directory: string;
-  private readonly running = new Map<string, RunningSession>();
-  private starting: Promise<unknown> = Promise.resolve();
+  private readonly factory: ISessionFactory;
+  private readonly sessions = new Map<string, ISession>();
+  private disposed = false;
 
-  constructor(directory: string) {
+  constructor(directory: string, factory: ISessionFactory) {
     this.directory = directory;
+    this.factory = factory;
   }
 
   activate(): void {}
 
   async dispose(): Promise<void> {
-    // Until Pi has accepted a session's prompt, `abort()` may have no effect.
-    await this.starting;
-    await Promise.all(
-      [...this.running.values()].flatMap(({ session, ended }) => [session.abort(), ended]),
-    );
+    this.disposed = true;
+    await Promise.all([...this.sessions.values()].map((session) => session.stop()));
   }
 
-  startSession({ prompt }: StartSessionParams): Promise<StartedSession> {
-    const started = this.start(prompt).catch((error: unknown) => {
-      throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
+  async startSession({ prompt }: StartSessionParams): Promise<StartedSession> {
+    if (this.disposed) {
+      throw new FailedOperation("other", "The host is stopping");
+    }
+    const session = this.factory.create({
+      directory: this.directory,
+      prompt,
+      onEnded: (ended) => {
+        this.sessions.delete(ended.id);
+      },
     });
-    this.starting = Promise.allSettled([this.starting, started]).then(() => {});
-    return started;
+    this.sessions.set(session.id, session);
+    try {
+      await session.start();
+    } catch (error) {
+      throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
+    }
+    return { id: session.id };
   }
 
   async listSessions(): Promise<SessionList> {
-    const sessions = await SessionManager.list(this.directory);
+    // Looked up before Pi's store: a session that Pi stores and that ends meanwhile would be in neither.
+    const running = [...this.sessions.values()].filter(({ state }) => state === "running");
+    const stored = await SessionManager.list(this.directory);
+    const storedIds = new Set(stored.map(({ id }) => id));
+    const listed = [
+      ...stored.map(({ id, firstMessage, modified }) => ({ id, title: firstMessage, modified })),
+      // Pi stores a session only some time after it has accepted the prompt.
+      ...running
+        .filter(({ id }) => !storedIds.has(id))
+        .map(({ id, prompt, startedAt }) => ({ id, title: prompt, modified: startedAt })),
+    ];
+    listed.sort((a, b) => b.modified.getTime() - a.modified.getTime());
     return {
-      sessions: sessions.map(({ id, firstMessage, modified }) => ({
+      sessions: listed.map(({ id, title, modified }) => ({
         id,
-        title: firstMessage.slice(0, MAX_TITLE_LENGTH),
+        title: title.slice(0, MAX_TITLE_LENGTH),
         modifiedAt: modified.toISOString(),
-        running: this.running.has(id),
+        running: this.sessions.get(id)?.state === "running",
       })),
     };
   }
 
   async readSession({ id }: SessionParams): Promise<SessionTranscript> {
-    const running = this.running.get(id);
-    const manager = running?.session.sessionManager ?? openStoredSession(this.directory, id);
-    return { running: running !== undefined, entries: toTranscript(manager.getBranch()) };
-  }
-
-  private async start(prompt: string): Promise<StartedSession> {
-    const runtime = await createRuntime(this.directory);
-    const { session } = runtime;
-    const started = Promise.withResolvers<boolean>();
-    let run: Promise<void>;
-    try {
-      await session.bindExtensions({});
-      run = session.prompt(prompt, {
-        expandPromptTemplates: false,
-        preflightResult: (disposition) => started.resolve(disposition === "started"),
-      });
-      if ((await Promise.race([started.promise, run])) !== true) {
-        throw new Error("One of Pi's extensions consumed the prompt, so Pi started no run");
-      }
-    } catch (error) {
-      await runtime.dispose();
-      throw error;
+    const session = this.sessions.get(id);
+    if (session?.state === "running") {
+      return { running: true, entries: toTranscript(session.entries()) };
     }
-    const id = session.sessionId;
-    const ended = finish(runtime, run).finally(() => this.running.delete(id));
-    this.running.set(id, { session, ended });
-    return { id };
-  }
-}
-
-async function finish(runtime: AgentSessionRuntime, run: Promise<void>): Promise<void> {
-  try {
-    await run;
-  } finally {
-    await runtime.dispose();
+    const stored = openStoredSession(this.directory, id);
+    return { running: false, entries: toTranscript(stored.getBranch()) };
   }
 }
 
@@ -112,29 +90,3 @@ function openStoredSession(directory: string, id: string): SessionManager {
   }
   return SessionManager.open(path);
 }
-
-function createRuntime(cwd: string): Promise<AgentSessionRuntime> {
-  return createAgentSessionRuntime(createSession, {
-    cwd,
-    agentDir: getAgentDir(),
-    sessionManager: SessionManager.create(cwd),
-  });
-}
-
-const createSession: CreateAgentSessionRuntimeFactory = async ({
-  cwd,
-  agentDir,
-  sessionManager,
-}) => {
-  const projectTrusted = new ProjectTrustStore(agentDir).get(cwd) ?? false;
-  // Without `projectTrusted`, Pi's SDK trusts every folder and runs the extensions in it.
-  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
-  const services = await createAgentSessionServices({ cwd, agentDir, settingsManager });
-  const [failed] = services.resourceLoader.getExtensions().errors;
-  if (failed !== undefined) {
-    // Pi's CLI refuses to start too, because the extension can be one that blocks dangerous commands.
-    throw new Error(`Failed to load extension "${failed.path}": ${failed.error}`);
-  }
-  const created = await createAgentSessionFromServices({ services, sessionManager });
-  return { ...created, services, diagnostics: services.diagnostics };
-};

@@ -71,7 +71,10 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
   run and its shell command: the tool's result is `Command aborted`, and the last answer has the `errorMessage`
   `This operation was aborted`.
 - **The session file doesn't exist yet at `started`.** Pi creates it when it stores the prompt, a few milliseconds
-  later. Until then only the session's own `SessionManager` has the session.
+  later, or later still when an extension's `agent_start` handler takes long. Until then only the session's own
+  `SessionManager` has the session, and `SessionManager.list()` leaves it out.
+- **`SessionManager.create(folder)` has the session's ID at once**, and makes no folder or file. A runtime created with
+  it keeps that ID.
 - **When Pi can't write the session file, `prompt()` rejects after `started`.** The host doesn't catch that, so it ends
   with exit code 1.
 - **`SettingsManager.create()` trusts every folder** unless it gets `projectTrusted: false`. A trusted folder's
@@ -82,7 +85,8 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
   `createAgentSessionServices()` followed by `createAgentSessionFromServices()` found the fake one.
 - **`AgentSessionRuntime.dispose()` does more than `AgentSession.dispose()`.** It first waits for `abort()` and for the
   extensions' `session_shutdown` handlers, and last for credentials that are being saved. Both stop the paid requests
-  that keep a prompt cache warm. The waiting for credentials and the cache were read in `dist/core/`, not tried.
+  that keep a prompt cache warm. The waiting for credentials and the cache were read in `dist/core/`, not tried. Call it
+  once: after a second call, a `session_shutdown` handler had run twice.
 - **`SessionManager.create(folder)` and `SessionManager.list(folder)` use the same store as the CLI**, so a session that
   `pi -p` ran in the folder is listed. With Pi's `sessionDir` setting the CLI stores its sessions elsewhere, and they
   aren't.

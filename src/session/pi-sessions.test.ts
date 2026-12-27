@@ -1,5 +1,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { Container } from "inversify";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +17,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createPiEnvironment } from "./pi-agent-directory.ts";
 import { PiSessions } from "./pi-sessions.ts";
+import { sessionModules } from "./service-registry.ts";
+import { SessionFactory } from "./session-factory.ts";
 
 const TIMEOUT = { timeout: 20_000 };
 const WAIT_LIMIT_MS = 10_000;
@@ -31,7 +35,7 @@ beforeEach(() => {
   mkdirSync(folder);
   mkdirSync(agentDirectory);
   replaceEnvironment(createPiEnvironment(agentDirectory));
-  sessions = new PiSessions(folder);
+  sessions = createSessions();
 });
 
 afterEach(async () => {
@@ -76,7 +80,7 @@ await test(
     const second = await sessions.startSession({ prompt: "/greet" });
     await readFinished(second.id);
 
-    const listed = await new PiSessions(folder).listSessions();
+    const listed = await createSessions().listSessions();
 
     assert.deepEqual(
       listed.sessions.map(({ id, title, running }) => ({ id, title, running })),
@@ -146,21 +150,127 @@ await test("starts no session when an extension can't be loaded", TIMEOUT, async
 });
 
 await test(
-  "ends a running command, and a session that is still starting, before their last step",
+  "ends a running session when the host stops, without waiting for an earlier one that is still starting, and then ends that one too",
   TIMEOUT,
   async () => {
-    const running = await sessions.startSession({
-      prompt: "run touch started; sleep 1; touch survived",
-    });
+    const hold = holdSessionsAt("session_start");
+    const starting = sessions.startSession({ prompt: "run sleep 30" });
+    await waitFor(() => hold.reached() === 1, "the first session to start");
+    rmSync(join(agentDirectory, "extensions"), { recursive: true });
+    const running = await sessions.startSession({ prompt: "run touch started; sleep 30" });
     await waitFor(() => existsSync(join(folder, "started")), "the command to start");
-    const starting = sessions.startSession({ prompt: "run sleep 1; touch survived" });
 
-    await sessions.dispose();
+    const stopped = sessions.dispose();
 
-    assert.equal((await sessions.readSession(running)).running, false);
+    await readFinished(running.id);
+    hold.release();
+    await stopped;
     assert.equal((await sessions.readSession(await starting)).running, false);
-    await delay(1_200);
-    assert(!existsSync(join(folder, "survived")));
+  },
+);
+
+await test(
+  "starts sessions at the same time, and lists only the one whose prompt Pi accepts, once it has",
+  TIMEOUT,
+  async () => {
+    const hold = holdSessionsAt("session_start");
+    const prompt = "run touch started; sleep 30";
+    const accepted = sessions.startSession({ prompt });
+    const refused = sessions.startSession({ prompt: "consume" });
+    await waitFor(() => hold.reached() === 2, "both sessions to start");
+    assert.deepEqual(await sessions.listSessions(), { sessions: [] });
+
+    hold.release();
+
+    await assert.rejects(refused, { reason: "other" });
+    const { id } = await accepted;
+    await waitFor(() => existsSync(join(folder, "started")), "the command to start");
+    assert.deepEqual(await listWithoutTimes(), [{ id, title: prompt, running: true }]);
+  },
+);
+
+await test(
+  "lists a session first, and reads it, from the moment Pi has accepted its prompt, which is before Pi stores it",
+  TIMEOUT,
+  async () => {
+    const earlier = await sessions.startSession({ prompt: "hi" });
+    await readFinished(earlier.id);
+    const hold = holdSessionsAt("agent_start");
+    const prompt = "b".repeat(201);
+
+    const { id } = await sessions.startSession({ prompt });
+
+    assert.deepEqual(await sessions.readSession({ id }), { running: true, entries: [] });
+    assert.deepEqual(await listWithoutTimes(), [
+      { id, title: "b".repeat(200), running: true },
+      { id: earlier.id, title: "hi", running: false },
+    ]);
+    hold.release();
+  },
+);
+
+await test("refuses a session that is asked for while the host stops", TIMEOUT, async () => {
+  const stopped = sessions.dispose();
+
+  await assert.rejects(sessions.startSession({ prompt: "hi" }), {
+    reason: "other",
+    message: "The host is stopping",
+  });
+  await stopped;
+  assert.deepEqual(await sessions.listSessions(), { sessions: [] });
+});
+
+await test(
+  "reports that Pi refused a session only when the session has ended, which its extensions are told of",
+  TIMEOUT,
+  async (t) => {
+    const hold = holdSessionsAt("session_shutdown");
+    const reported = t.mock.fn();
+    const refused = sessions.startSession({ prompt: "consume" }).finally(reported);
+    await waitFor(() => hold.reached() === 1, "the session to end");
+    assert.equal(reported.mock.callCount(), 0);
+
+    hold.release();
+
+    await assert.rejects(refused, { reason: "other" });
+    assert.equal(hold.reached(), 1);
+  },
+);
+
+await test(
+  "lists a session as running until its extensions have handled the shutdown, which they are told of once though the host stops meanwhile",
+  TIMEOUT,
+  async () => {
+    const hold = holdSessionsAt("session_shutdown");
+    const { id } = await sessions.startSession({ prompt: "hi" });
+    await waitFor(() => hold.reached() === 1, "the run to end");
+    assert.deepEqual(await listWithoutTimes(), [{ id, title: "hi", running: true }]);
+
+    const stopped = sessions.dispose();
+    hold.release();
+    await stopped;
+
+    assert.equal(hold.reached(), 1);
+    assert.equal((await sessions.readSession({ id })).running, false);
+  },
+);
+
+await test(
+  "ends the host with exit code 1 when a session fails after Pi has accepted its prompt",
+  TIMEOUT,
+  () => {
+    // Pi can't create its sessions folder where a file is.
+    writeFileSync(join(agentDirectory, "sessions"), "");
+
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, "start-failing-session.ts")],
+      { cwd: folder, encoding: "utf8", timeout: 10_000 },
+    );
+
+    assert.equal(stdout, "Pi has accepted the prompt\n");
+    assert.match(stderr, /ENOTDIR/);
+    assert.equal(status, 1);
   },
 );
 
@@ -180,6 +290,41 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   await sessions.startSession({ prompt: "hi" });
   assert(existsSync(marker));
 });
+
+function createSessions(): PiSessions {
+  const host = new Container({ defaultScope: "Singleton" });
+  return new PiSessions(folder, new SessionFactory(host, sessionModules));
+}
+
+/**
+ * The handler gives up after 15 seconds, later than `waitFor` does, so a test that waits for something else fails
+ * instead of passing late.
+ */
+function holdSessionsAt(event: string) {
+  const reached = join(root, `${event}-reached`);
+  const released = join(root, `${event}-released`);
+  mkdirSync(join(agentDirectory, "extensions"));
+  writeFileSync(
+    join(agentDirectory, "extensions", "hold.ts"),
+    `import { appendFileSync, existsSync } from "node:fs";
+    import { setTimeout as delay } from "node:timers/promises";
+    export default (pi) => pi.on(${JSON.stringify(event)}, async () => {
+      appendFileSync(${JSON.stringify(reached)}, "x");
+      for (let waited = 0; waited < 15_000 && !existsSync(${JSON.stringify(released)}); waited += 10) {
+        await delay(10);
+      }
+    });`,
+  );
+  return {
+    reached: () => (existsSync(reached) ? readFileSync(reached, "utf8").length : 0),
+    release: () => writeFileSync(released, ""),
+  };
+}
+
+async function listWithoutTimes() {
+  const { sessions: listed } = await sessions.listSessions();
+  return listed.map(({ modifiedAt: _modifiedAt, ...session }) => session);
+}
 
 // Pi would find a real provider's key in the developer's own environment.
 function replaceEnvironment(environment: NodeJS.ProcessEnv): void {

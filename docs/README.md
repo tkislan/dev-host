@@ -16,11 +16,12 @@ which made the host.
 - [0006: Answer Pi's questions only through its dialogs](adr/0006-answer-questions-only-through-dialogs.md)
 - [0007: Read the API key from a file](adr/0007-read-the-api-key-from-a-file.md)
 - [0008: Read git through `@napi-rs/simple-git`](adr/0008-read-git-through-simple-git.md)
-- [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md)
+- [0009: Inject dependencies with Inversify](adr/0009-inject-dependencies-with-inversify.md), partly superseded by 0015
 - [0010: Log JSON lines with the host's own logger](adr/0010-log-json-lines-with-our-own-logger.md)
 - [0011: Answer the app's calls with the host's own code](adr/0011-answer-calls-with-our-own-code.md)
 - [0012: Ship no standalone executable for now](adr/0012-ship-no-standalone-executable-for-now.md)
 - [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
+- [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
 
 ## Knowledge
 

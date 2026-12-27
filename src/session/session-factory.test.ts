@@ -1,45 +1,38 @@
 import { Container, ContainerModule } from "inversify";
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { setImmediate as nextTurn } from "node:timers/promises";
-import { IHostService, ILogger, type ILifecycle } from "../common/types.ts";
-import { SessionFactory } from "./session-factory.ts";
-import { ISessionOptions, ISessionService } from "./types.ts";
+import { mock, test } from "node:test";
 import { fakeLogger } from "../common/fake-logger.ts";
+import { ILogger } from "../common/types.ts";
+import { PiSession } from "./pi-session.ts";
+import { SessionFactory } from "./session-factory.ts";
+import { ISession, ISessionOptions } from "./types.ts";
 
-await test("ending a session leaves the other sessions and the host's services running", async () => {
+await test("gives each session the host's services, and one instance of each service of its own", () => {
   const logger = fakeLogger();
   const host = new Container({ defaultScope: "Singleton" });
   host.bind<ILogger>(ILogger).toConstantValue(logger);
-  host.bind<IHostService>(IHostService).toConstantValue(loggingService(logger, "host"));
-  const sessionModule = new ContainerModule(({ bind }) => {
-    bind<ISessionService>(ISessionService).toResolvedValue(
-      (options: ISessionOptions, sessionLogger: ILogger) =>
-        loggingService(sessionLogger, options.directory),
-      [ISessionOptions, ILogger],
-    );
-  });
-
-  const sessions = new SessionFactory(host, [sessionModule]);
-  const first = sessions.create("/first");
-  sessions.create("/second");
-  await first.dispose();
-  await new SessionFactory(host, []).create("/without-services").dispose();
-
-  assert.deepEqual(
-    logger.info.mock.calls.map((call) => call.arguments),
-    [["activate /first"], ["activate /second"], ["dispose /first"]],
+  const IPart = Symbol("IPart");
+  const createSession = mock.fn(
+    (options: ISessionOptions, _logger: ILogger, _part: object, _samePart: object) =>
+      new PiSession(options),
   );
-});
+  const sessionModule = new ContainerModule(({ bind }) => {
+    bind<object>(IPart).toResolvedValue(() => ({}));
+    bind<ISession>(ISession).toResolvedValue(createSession, [
+      ISessionOptions,
+      ILogger,
+      IPart,
+      IPart,
+    ]);
+  });
+  const factory = new SessionFactory(host, [sessionModule]);
+  const options = { directory: "/folder", prompt: "hi", onEnded() {} };
 
-function loggingService(logger: ILogger, name: string): ILifecycle {
-  return {
-    activate() {
-      logger.info(`activate ${name}`);
-    },
-    async dispose() {
-      await nextTurn();
-      logger.info(`dispose ${name}`);
-    },
-  };
-}
+  factory.create(options);
+  factory.create(options);
+
+  const [first, second] = createSession.mock.calls;
+  assert.equal(first?.arguments[1], logger);
+  assert.equal(first?.arguments[2], first?.arguments[3]);
+  assert.notEqual(first?.arguments[2], second?.arguments[2]);
+});
