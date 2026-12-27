@@ -1,5 +1,3 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-// Pi's extension loader can't resolve `@earendil-works/pi-ai/providers/faux`.
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -7,7 +5,8 @@ import {
   fauxThinking,
   fauxToolCall,
   type FauxResponseFactory,
-} from "../../node_modules/@earendil-works/pi-ai/dist/providers/faux.js";
+} from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const faux = fauxProvider({ provider: "fake", models: [{ id: "fake-1", reasoning: true }] });
 

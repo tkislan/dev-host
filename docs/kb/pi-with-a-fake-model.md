@@ -3,6 +3,14 @@
 Tried with Pi 1.10.0 on Node 26 on 2026-12-14. No account, key, or network is needed, and everything but the
 model is real: tools run, and session files are written as usual.
 
+`src/session/fake-pi/` is a Pi directory with such a model, ready to use. pi-mission-control's tests run dev-host with
+it, so they depend on its path and its answers. These variables are all that a host needs for it:
+
+- `PI_CODING_AGENT_DIR`: the path of `src/session/fake-pi`. Pi writes a `models-store.json` into it, and several hosts can
+  use it at once: 24 did on 2026-12-27.
+- `PI_CODING_AGENT_SESSION_DIR`: a folder for the sessions, which would go into `fake-pi/sessions` otherwise.
+- `PI_OFFLINE=1`.
+
 Pi's AI package contains a fake provider, `fauxProvider` in `@earendil-works/pi-ai/providers/faux`. Pi's
 documentation doesn't mention it. An extension can offer it as a model:
 
@@ -28,10 +36,9 @@ export default (pi) => pi.registerProvider(faux.provider);
   `createAgentSession()`. `PI_OFFLINE=1` and a `PI_CODING_AGENT_DIR` of its own still apply. Tried on 2026-12-21
   with Pi 1.10.0 on Node 26.15.1, with three sessions at once.
 - In an extension that Pi loads from a file, importing `@earendil-works/pi-ai/providers/faux` fails with `Cannot find
-  module '…/pi-ai-extension-view.js/providers/faux'`. The path of the file works, as in `src/session/fake-model.ts`:
-  `../../node_modules/@earendil-works/pi-ai/dist/providers/faux.js`. Seen on 2026-12-26 with Pi 1.12.0, through the SDK
-  and with the CLI's `-e`.
-- Give the extension's provider a made-up key in `auth.json`, as `src/session/pi-agent-directory.ts` does. Without one,
+  module '…/pi-ai-extension-view.js/providers/faux'`. Import it from `@earendil-works/pi-ai` instead, which works from
+  any folder. Seen on 2026-12-26 and 2026-12-27 with Pi 1.12.0, through the SDK.
+- Give the extension's provider a made-up key in `auth.json`, as `src/session/fake-pi/` does. Without one,
   Pi 1.12.0 missed the extension's model in 28 of 150 starts through the SDK on Node 26.15.0, and in 5 of 150 on
   22.19.0, and `prompt()` rejected with `No API key found for the selected model.` With the key, all 300 starts found
   it. Seen on 2026-12-26.
