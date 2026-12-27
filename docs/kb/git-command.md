@@ -14,6 +14,8 @@ configuration.
 - **Without `--no-optional-locks`, it saves new file times in the index and locks it for that.** With lists running all
   the time, 14 of 150 `git add` failed because `index.lock` existed, and none with the flag.
 - **After `git rm --cached <file>`, that file has two entries**, `D ` and `??`.
+- **`DD` can also mean a file without a conflict**: after `git rm --cached <file>`, `git add -N <file>` and deleting it.
+  `git ls-files --unmerged` is empty then.
 - **A file added with `git add -N` is ` A`.** `git clean --force -- <file>` skips it without an error, and `git restore`
   empties it. After `git update-index --force-remove` it is untracked. `git rm --cached` does that too, but takes its
   paths as patterns, and fails when the file has replaced a tracked folder.
@@ -48,6 +50,8 @@ Also tried with git 2.56.1, which leaves the files in the same state.
 
 ## Stashing
 
+- **`git stash list` prints descriptions in the encoding that `i18n.logOutputEncoding` sets**, or else
+  `i18n.commitEncoding`. Our service reads UTF-8 and doesn't override them.
 - **`git stash push` succeeds without making an entry** when there is nothing to stash, as after
   `git rm --cached <file>` and `git reset -- <file>`. A `git stash drop` after it then deletes an older entry.
 - **`git stash push -- <paths>` also saves what is staged in other files**, but leaves those files as they are.

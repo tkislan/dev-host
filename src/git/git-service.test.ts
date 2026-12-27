@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { GitService } from "./git-service.ts";
-import { git, GIT_ENVIRONMENT } from "./run-git.ts";
+import { commit, git, GIT_ENVIRONMENT, write } from "./run-git.ts";
 import type { FileChange, PathsParams } from "./types.ts";
 
 const TIMEOUT = { timeout: 10_000 };
@@ -644,14 +644,6 @@ function byPath(list: FileChange[]): Record<string, string> {
   return Object.fromEntries(list.map(({ path, change }) => [path, change]));
 }
 
-function write(directory: string, files: Record<string, string>): void {
-  for (const [name, content] of Object.entries(files)) {
-    const path = join(directory, name);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
-  }
-}
-
 function remove(name: string): void {
   rmSync(join(checkout, name), { recursive: true });
 }
@@ -687,12 +679,6 @@ function addSubmodule(): void {
 function changeStagedAndUnstaged(): void {
   write(checkout, { staged: "mine", unstaged: "mine" });
   git(checkout, "add", "staged");
-}
-
-function commit(directory: string, files: Record<string, string>): void {
-  write(directory, files);
-  git(directory, "add", "--all");
-  git(directory, "commit", "--quiet", "--message=change");
 }
 
 function commitOnBranch(branch: string, files: Record<string, string>): void {

@@ -3,6 +3,14 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { hasCode } from "../common/has-code.ts";
 import { FailedOperation } from "../connection/types.ts";
+import {
+  parseFilesInTheWay,
+  parseStashList,
+  parseStatus,
+  removeCredentials,
+  STASH_LIST,
+  STATUS,
+} from "./git-output.ts";
 import type {
   ChangeKind,
   CheckoutParams,
@@ -20,24 +28,7 @@ const TIMEOUT_EXIT_CODE = 124;
 // A hook that outlives git keeps git's output open, and `execFile` waits for that.
 const OPEN_OUTPUT_LIMIT_MS = 5_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-// Git cuts an error message off after this many bytes, in the middle of a file's name.
-const GIT_MESSAGE_BYTES = 4096;
 
-// Without `--no-optional-locks`, a list can lock the index and make a running action fail.
-const STATUS = [
-  "--no-optional-locks",
-  "status",
-  "--porcelain=v1",
-  "-z",
-  "--no-renames",
-  "--untracked-files=all",
-];
-const CHANGE_KINDS = new Map<string, ChangeKind>([
-  ["A", "added"],
-  ["M", "modified"],
-  ["T", "modified"],
-  ["D", "deleted"],
-]);
 // `pull.rebase` makes even `--ff-only` refuse uncommitted changes, `merge.autoStash` can leave conflicts in them, and
 // `--squash` in `branch.<name>.mergeOptions` stages the new commits' changes without moving the branch.
 const PULL = ["pull", "--quiet", "--no-rebase", "--ff-only", "--no-autostash", "--no-squash"];
@@ -230,25 +221,7 @@ export class GitService {
   }
 
   private async readChanges(root: string): Promise<ListedChanges> {
-    const output = await this.git(root, ...STATUS);
-    const changes: ListedChanges = { root, staged: [], unstaged: [], conflicted: [] };
-    for (const entry of output.split("\0").slice(0, -1)) {
-      const codes = entry.slice(0, 2);
-      const path = entry.slice(3);
-      if (/U|AA|DD/.test(codes)) {
-        changes.conflicted.push(path);
-        continue;
-      }
-      const staged = CHANGE_KINDS.get(codes.charAt(0));
-      if (staged !== undefined) {
-        changes.staged.push({ path, change: staged });
-      }
-      const unstaged = codes === "??" ? "added" : CHANGE_KINDS.get(codes.charAt(1));
-      if (unstaged !== undefined) {
-        changes.unstaged.push({ path, change: unstaged });
-      }
-    }
-    return changes;
+    return { root, ...parseStatus(await this.git(root, ...STATUS)) };
   }
 
   private async switchBranch(root: string, branch: string): Promise<CheckoutResult> {
@@ -256,14 +229,11 @@ export class GitService {
       await this.git(root, ...SWITCH, "--", branch);
       return { switched: true };
     } catch (error) {
-      const message = error instanceof FailedOperation ? error.message : "";
-      const lines = message.split("\n");
-      // Git indents the files in the way with a tab, in every language.
-      const inTheWay = lines.filter((line) => line.startsWith("\t")).map((line) => line.slice(1));
-      if (inTheWay.length === 0 || Buffer.byteLength(message) >= GIT_MESSAGE_BYTES) {
+      const inTheWay = error instanceof FailedOperation ? parseFilesInTheWay(error.message) : [];
+      if (inTheWay.length === 0) {
         throw error;
       }
-      // A `post-checkout` hook that fails after the switch can print such lines too.
+      // A `post-checkout` hook that fails after the switch can also print lines that start with a tab.
       if ((await this.git(root, "branch", "--show-current")).trim() === branch) {
         throw error;
       }
@@ -280,12 +250,7 @@ export class GitService {
   }
 
   private async readStash(root: string): Promise<StashEntry[]> {
-    const output = await this.git(root, "stash", "list", "--format=%H %gs");
-    const lines = output.split("\n").filter((line) => line !== "");
-    return lines.map((line) => {
-      const space = line.indexOf(" ");
-      return { id: line.slice(0, space), description: line.slice(space + 1) };
-    });
+    return parseStashList(await this.git(root, ...STASH_LIST));
   }
 
   private git(root: string, ...args: string[]): Promise<string> {
@@ -318,7 +283,7 @@ export class GitService {
             const output = typeof error.code === "string" ? "" : `${stderr}${stdout}`.trim();
             const reason = output || error.message.trim();
             // Git names the user whose password it lacks, which is the token in `https://<token>@github.com/`.
-            reject(new FailedOperation("other", reason.replaceAll(/:\/\/[^\s/]*@/g, "://")));
+            reject(new FailedOperation("other", removeCredentials(reason)));
           }
         },
       );
