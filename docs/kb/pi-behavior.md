@@ -18,7 +18,8 @@ pinned Pi version changes.
 
 ## Stopping a run
 
-Seen through the extension API's `ctx.abort()`. The SDK's `session.abort()` wasn't tried.
+Seen through the extension API's `ctx.abort()`. For the SDK's `session.abort()`, see
+[Running Pi from a host](pi-sdk.md).
 
 - It ended the running shell command, and `agent_settled` followed with `aborted: true`.
 - A prompt that was queued when it ran is not cancelled. In a terminal, Pi moves it into the local input field,

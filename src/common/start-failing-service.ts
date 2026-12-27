@@ -24,7 +24,7 @@ container.bind<IHostService>(IHostService).toResolvedValue(() => {
 });
 
 try {
-  startServices(container, IHostService);
+  startServices(container);
 } catch (error) {
   process.stdout.write(`The caller goes on after ${String(error)}\n`);
 }

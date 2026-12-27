@@ -1,6 +1,7 @@
 # 0009: Inject dependencies with Inversify
 
-- Status: Accepted
+- Status: Accepted, starting and ending what belongs to a session superseded by
+  [0015](0015-a-session-starts-and-ends-itself.md)
 - Date: 2026-12-24
 
 ## Context

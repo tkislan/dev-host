@@ -1,7 +1,6 @@
 import { hostname } from "node:os";
 import { JsonLogger } from "./common/json-logger.ts";
 import { startServices } from "./common/start-services.ts";
-import { IHostService } from "./common/types.ts";
 import { createContainer } from "./container.ts";
 import { readSettings, type Settings } from "./settings.ts";
 
@@ -24,7 +23,7 @@ try {
 }
 
 const stop = Promise.withResolvers<void>();
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => stop.resolve());
 }
 
@@ -39,7 +38,7 @@ const container = createContainer({
     retryDelayMs: RETRY_DELAY_MS,
   },
 });
-const services = startServices(container, IHostService);
+const services = startServices(container);
 
 await stop.promise;
 await services.dispose();

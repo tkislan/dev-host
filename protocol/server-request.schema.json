@@ -182,6 +182,92 @@
         "id",
         "params"
       ]
+    },
+    {
+      "description": "Answered with a `StartedSession` once Pi has accepted the prompt.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "startSession"
+        },
+        "params": {
+          "$ref": "#/$defs/StartSessionParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with a `SessionList`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "listSessions"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id"
+      ]
+    },
+    {
+      "description": "Answered with a `SessionTranscript`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "readSession"
+        },
+        "params": {
+          "$ref": "#/$defs/SessionParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
     }
   ],
   "$defs": {
@@ -213,6 +299,31 @@
       "required": [
         "path",
         "recursive"
+      ]
+    },
+    "SessionParams": {
+      "description": "The `params` of a `readSession` call.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "StartSessionParams": {
+      "description": "The prompt of a new session, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
       ]
     },
     "WriteFileParams": {
