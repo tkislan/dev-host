@@ -49,9 +49,10 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
   const directory = join(checkout, "sub");
   const paths: PathsParams["paths"] = ["deleted", "sub/file", "-new*"];
 
-  let { staged, unstaged } = await service.listChanges({ directory });
-  assert.deepEqual(byPath(staged), {});
-  assert.deepEqual(byPath(unstaged), {
+  let listed = await service.listChanges({ directory });
+  assert.equal(listed.root, `${checkout}/`);
+  assert.deepEqual(byPath(listed.staged), {});
+  assert.deepEqual(byPath(listed.unstaged), {
     "-new#": "added",
     "-new*": "added",
     deleted: "deleted",
@@ -61,13 +62,13 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
 
   await service.stage({ directory, paths });
   assert.deepEqual(changes(), ["A  -new*", "D  deleted", "M  sub/file", "?? -new#", "?? new/a"]);
-  ({ staged, unstaged } = await service.listChanges({ directory }));
-  assert.deepEqual(byPath(staged), {
+  listed = await service.listChanges({ directory });
+  assert.deepEqual(byPath(listed.staged), {
     "-new*": "added",
     deleted: "deleted",
     "sub/file": "modified",
   });
-  assert.deepEqual(byPath(unstaged), { "-new#": "added", "new/a": "added" });
+  assert.deepEqual(byPath(listed.unstaged), { "-new#": "added", "new/a": "added" });
 
   git(checkout, "add", "--all");
   await service.unstage({ directory, paths });
@@ -88,7 +89,7 @@ await test("ignores a repository named in the host's environment", TIMEOUT, asyn
   assert.deepEqual(changes(), ["M  file"]);
 });
 
-await test("unstages, and refuses a checkout, before the first commit", TIMEOUT, async () => {
+await test("unstages before the first commit", TIMEOUT, async () => {
   const fresh = join(root, "fresh");
   git(root, "init", "--quiet", "--initial-branch=main", fresh);
   write(fresh, { file: "mine" });
@@ -97,20 +98,24 @@ await test("unstages, and refuses a checkout, before the first commit", TIMEOUT,
   await service.unstage({ directory: fresh, paths: ["file"] });
 
   assert.deepEqual(changes(fresh), ["?? file"]);
-  await assert.rejects(service.checkout({ directory: fresh, branch: "topic" }), {
-    reason: "other",
-  });
 });
 
-await test("lists a conflict as one unstaged change", TIMEOUT, async () => {
+await test("lists a conflict apart from the other changes", TIMEOUT, async () => {
   commitOnBranch("topic", { file: "topic" });
   commit(checkout, { file: "mine" });
   assert.throws(() => git(checkout, "merge", "--quiet", "topic"));
+  changeStagedAndUnstaged();
 
-  assert.deepEqual(await service.listChanges({ directory: checkout }), {
-    staged: [],
-    unstaged: [{ path: "file", change: "conflicted" }],
-  });
+  const { staged, unstaged, conflicted } = await service.listChanges({ directory: checkout });
+
+  assert.deepEqual(
+    { staged, unstaged, conflicted },
+    {
+      staged: [{ path: "staged", change: "modified" }],
+      unstaged: [{ path: "unstaged", change: "modified" }],
+      conflicted: ["file"],
+    },
+  );
 });
 
 await test("rejects unstaged changes and untracked files, not staged ones", TIMEOUT, async () => {
@@ -360,39 +365,59 @@ await test("refuses to merge a staged rename before it changes anything", TIMEOU
   assert.deepEqual(state(), before);
 });
 
-await test("discards nothing when git still refuses to switch", TIMEOUT, async () => {
+await test("fails when git still refuses to switch, and discards nothing", TIMEOUT, async () => {
   commitOnBranch("topic", { file: "topic", unstaged: "topic" });
   write(checkout, { file: "mine", unstaged: "mine" });
   // Keeps git from stashing the file.
   git(checkout, "update-index", "--assume-unchanged", "unstaged");
 
-  const result = await service.checkout({
-    directory: checkout,
-    branch: "topic",
-    filesInTheWay: "discard",
-  });
+  await assert.rejects(
+    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "discard" }),
+    { reason: "other", message: /overwritten by checkout:\n\tunstaged\n/ },
+  );
 
-  assert.deepEqual(result, { switched: false, inTheWay: ["unstaged"] });
   assert.equal(read("unstaged"), "mine");
   assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
 });
 
-await test("names the files that it can't merge, and keeps a copy of them", TIMEOUT, async () => {
-  commitOnBranch("topic", { file: "topic", new: "topic" });
-  write(checkout, { file: "mine", new: "mine" });
+await test("changes nothing when git cuts off the list of files in the way", TIMEOUT, async () => {
+  // Git's limit is in bytes, and "ö" has two.
+  const names = Array.from({ length: 150 }, (_, index) => `kömponent-with-a-long-name-${index}`);
+  const withContent = (content: string) => Object.fromEntries(names.map((name) => [name, content]));
+  commit(checkout, withContent("old"));
+  commitOnBranch("topic", withContent("topic"));
+  write(checkout, withContent("mine"));
+  const before = state();
 
   await assert.rejects(
-    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "merge" }),
-    {
-      reason: "other",
-      message: /Merge conflict in file.*new already exists/s,
-    },
+    service.checkout({ directory: checkout, branch: "topic", filesInTheWay: "discard" }),
+    { reason: "other", message: /overwritten by checkout/ },
   );
 
-  assert.deepEqual(status(), ["## topic", "UU file"]);
-  assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
-  assert.equal(git(checkout, "show", "stash@{0}^3:new"), "mine");
+  assert.deepEqual(state(), before);
 });
+
+await test(
+  "switches and names the files that it can't merge, and keeps a copy",
+  TIMEOUT,
+  async () => {
+    commitOnBranch("topic", { file: "topic", new: "topic" });
+    write(checkout, { file: "mine", new: "mine" });
+
+    const result = await service.checkout({
+      directory: checkout,
+      branch: "topic",
+      filesInTheWay: "merge",
+    });
+
+    assert(result.switched);
+    assert.match(result.mergeError ?? "", /new already exists/);
+    assert.match(result.mergeError ?? "", /Merge conflict in file/);
+    assert.deepEqual(status(), ["## topic", "UU file"]);
+    assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
+    assert.equal(git(checkout, "show", "stash@{0}^3:new"), "mine");
+  },
+);
 
 await test("leaves the user's stash alone when it had nothing to stash", TIMEOUT, async () => {
   commitOnBranch("topic", { file: "topic" });
@@ -419,6 +444,32 @@ await test("restores an older entry of the stash, but only once", TIMEOUT, async
   assert.deepEqual(changes(), [" M file"]);
   await assert.rejects(service.restoreStash({ directory: checkout, id }), { reason: "notFound" });
   assert.deepEqual(changes(), [" M file"]);
+});
+
+await test("keeps an entry that it can't restore, and says first why", TIMEOUT, async () => {
+  const id = stashEntry();
+  write(checkout, { file: "mine" });
+
+  await assert.rejects(service.restoreStash({ directory: checkout, id }), {
+    reason: "other",
+    message:
+      /^error: Your local changes to the following files would be overwritten by merge:\n\tfile\n/,
+  });
+
+  assert.equal(read("file"), "mine");
+  assert.equal(stashes(), id);
+});
+
+await test("deletes one entry of the stash", TIMEOUT, async () => {
+  const older = stashEntry();
+  write(checkout, { unstaged: "mine" });
+  git(checkout, "stash", "push", "--quiet");
+  const newer = commitOf(checkout, "stash@{0}");
+
+  await service.dropStash({ directory: checkout, id: older });
+
+  assert.equal(stashes(), newer);
+  assert.deepEqual(changes(), []);
 });
 
 await test("checks out a branch that exists only on the remote", TIMEOUT, async () => {
@@ -468,30 +519,54 @@ await test("refuses a checkout during a merge, which stays in progress", TIMEOUT
   assert.deepEqual(status(), ["## main...origin/main [ahead 1]", "M  file"]);
 });
 
-await test("interrupts a hanging commit and its hook before the next action", TIMEOUT, async () => {
-  service = new GitService(1_000);
-  // Ends with the checkout, so that it can't outlive a test that failed.
-  addHook(
-    "pre-commit",
-    "trap 'touch ../interrupted; exit 1' INT; while [ -d .git ]; do sleep 0.1; done",
-  );
+await test(
+  "interrupts a hanging commit before the next action in any worktree",
+  TIMEOUT,
+  async () => {
+    service = new GitService(1_000);
+    const worktree = join(root, "worktree");
+    git(checkout, "worktree", "add", "--quiet", worktree);
+    write(worktree, { unstaged: "mine" });
+    // Ends with the checkout, so that it can't outlive a test that failed.
+    addHook(
+      "pre-commit",
+      "trap 'touch ../interrupted; exit 1' INT; while [ -d .git ]; do sleep 0.1; done",
+    );
+    changeStagedAndUnstaged();
+
+    const stopped = assert.rejects(service.commit({ directory: checkout, message: "change" }), {
+      reason: "other",
+      message: "git didn't finish within 1 seconds",
+    });
+    await service.stage({ directory: worktree, paths: ["unstaged"] });
+
+    assert(existsSync(join(root, "interrupted")), "The hook wasn't interrupted in time");
+    await stopped;
+    assert.equal(commitOf(checkout, "HEAD"), commitOf(remote, "main"));
+    assert.deepEqual(changes(), ["M  staged", " M unstaged"]);
+    assert.deepEqual(changes(worktree), ["M  unstaged"]);
+  },
+);
+
+await test("lists changes and acts in another repository during a commit", TIMEOUT, async () => {
+  addHook("pre-commit", "while [ -d .git ] && [ ! -e ../finish ]; do sleep 0.1; done");
   changeStagedAndUnstaged();
+  write(other, { file: "mine" });
 
-  const stopped = assert.rejects(service.commit({ directory: checkout, message: "change" }), {
-    reason: "other",
-    message: "git didn't finish within 1 seconds",
-  });
-  await service.stage({ directory: checkout, paths: ["unstaged"] });
+  const committed = service.commit({ directory: checkout, message: "change" });
+  const { staged } = await service.listChanges({ directory: checkout });
+  await service.stage({ directory: other, paths: ["file"] });
 
-  assert(existsSync(join(root, "interrupted")), "The hook wasn't interrupted in time");
-  await stopped;
-  assert.equal(commitOf(checkout, "HEAD"), commitOf(remote, "main"));
-  assert.deepEqual(changes(), ["M  staged", "M  unstaged"]);
+  assert.deepEqual(byPath(staged), { staged: "modified" });
+  assert.deepEqual(changes(other), ["M  file"]);
+  write(root, { finish: "" });
+  await committed;
 });
 
 await test("reports a folder that isn't in a checkout", TIMEOUT, async () => {
   await assert.rejects(service.listChanges({ directory: root }), { reason: "notFound" });
   await assert.rejects(service.listChanges({ directory: remote }), { reason: "wrongType" });
+  await assert.rejects(service.pull({ directory: root }), { reason: "notFound" });
 });
 
 function byPath(list: FileChange[]): Record<string, string> {

@@ -21,10 +21,13 @@ password from URLs. It reads everything else through the library, as 0008 says.
 - A checkout is a plain `git switch`, which leaves uncommitted changes as they are. When the branch would overwrite some
   of the changed, new or ignored files, git changes nothing, and the host returns their names. The user then picks what
   happens to those files, and only to those:
-  - **Stash** puts them into git's stash. The host lists the stash and restores an entry on request.
+  - **Stash** puts them into git's stash. The host lists the stash, and restores or deletes an entry on request.
   - **Merge** combines them with the branch's versions. A conflict leaves markers in the file and a copy in the stash.
-    A file that git didn't track can't be merged, so it stays in the stash.
+    A file that git didn't track can't be merged, so it stays in the stash. Either way the checkout has worked, and the
+    host returns git's message with the result.
   - **Discard** deletes them for good.
+- In one repository, with all its worktrees, one action runs at a time, because the worktrees share one stash. Listing
+  the changes doesn't wait for a running action.
 - Each command gets 2 minutes. It runs through coreutils' `timeout`, which then interrupts git and the hooks it
   started, as Ctrl-C does ([what other ways of stopping it do](../kb/git-command.md)).
 
@@ -36,15 +39,19 @@ password from URLs. It reads everything else through the library, as 0008 says.
   but every switch then takes the detour, and `git stash` loses changes of its own
   ([in which cases](../kb/git-command.md)). Guarding against those and undoing a half-finished switch was most of the
   service's code.
-- **`git switch --merge` and `--discard-changes`.** They take one command, but apply to all changes and not only to the
-  files in the way. When something is staged, `--merge` refuses in git 2.43, though not in 2.56.
+- **`git switch --merge` and `--discard-changes`.** They take one command, but `--discard-changes` drops all changes and
+  not only the files in the way. When something is staged, `--merge` refuses in git 2.43, though not in 2.56.
+- **One queue for all repositories.** It is a few lines less, but a slow push in one project then holds up all others.
 - **Starting git in a process group of its own and interrupting that.** It needs no `timeout`, but more code.
 
 ## Consequences
 
 - These actions need `git` and `timeout` on the machine. macOS doesn't have `timeout`. Publishing a new branch needs
   git 2.37, for `push.autoSetupRemote`.
-- A hook that needs more than 2 minutes can't finish from the app, so its commit or push can't either.
+- A hook that needs more than 2 minutes can't finish from the app. A commit or push that waits for it can't either, but
+  the commit exists when it was a `post-commit` hook, although the action failed.
+- When the names of the files in the way take more than about 4 KB, git cuts off its message, so the host can't know
+  them all. The checkout then fails with git's message and changes nothing.
 - A hook that ignores Ctrl-C goes on after its action has failed.
 - Plain `git switch` itself changes some files without an error. A file deleted without staging comes back when the
   branch has another version of it, and staged changes can be lost when the branch has a file in place of their folder
@@ -61,10 +68,11 @@ password from URLs. It reads everything else through the library, as 0008 says.
   restores the files as unstaged.
 - A checkout leaves submodules as they are, also with `submodule.recurse=true`. A submodule shows up as modified when
   the target branch has another commit of it.
+- A list of the changes can fail, or show a state in the middle, while a checkout runs. The app lists them again after
+  each action.
 - A failing `post-checkout` hook fails a checkout that is already made. Files that should have been merged or discarded
   are then still in the stash.
 - A pull replaces an ignored file that a new commit tracks, as plain `git pull` does.
 - When the limit interrupts a switch, files of the target branch can stay behind, although the branch is the old one.
-- One action runs at a time, so a slow one delays those of other repositories.
-- Linked worktrees share one stash, so the list also has the entries of the others. A program that stashes in one of
-  them during a checkout can get in its way.
+- Linked worktrees share one stash, so the list also has the entries of the others. Another program that stashes in one
+  of them during a checkout can get in its way.

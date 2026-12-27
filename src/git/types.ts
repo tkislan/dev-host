@@ -25,18 +25,25 @@ export interface CheckoutParams extends DirectoryParams {
    * What to do with changed, new or ignored files that the branch would overwrite. Without it, they stop the checkout.
    * - `stash`: puts them into the stash and leaves them there.
    * - `merge`: combines them with the branch's versions. Fails before the switch when one is staged as deleted or
-   *   renamed. When it leaves conflicts, or git doesn't track one of the files, the call fails after the switch, and the
-   *   stash keeps a copy.
+   *   renamed.
    * - `discard`: replaces them with the branch's versions. The changes are gone for good.
+   *
+   * When the call fails, the files can already be in the stash.
    */
   filesInTheWay?: "stash" | "merge" | "discard";
 }
 
-/**
- * The files in the way are relative to the checkout's root. A folder stands for everything in it. When `filesInTheWay`
- * was given and git still refuses, the stash has those that git could stash.
- */
-export type CheckoutResult = { switched: true } | { switched: false; inTheWay: string[] };
+export type CheckoutResult =
+  | {
+      switched: true;
+      /** Why `merge` failed after the switch, such as a conflict or a file that git didn't track. The stash keeps a copy. */
+      mergeError?: string;
+    }
+  | {
+      switched: false;
+      /** Relative to the checkout's root. A folder stands for everything in it. */
+      inTheWay: string[];
+    };
 
 export interface StashEntry {
   id: string;
@@ -48,7 +55,7 @@ export interface StashParams extends DirectoryParams {
   id: StashEntry["id"];
 }
 
-export type ChangeKind = "added" | "modified" | "deleted" | "conflicted";
+export type ChangeKind = "added" | "modified" | "deleted";
 
 export interface FileChange {
   /** Relative to the checkout's root. */
@@ -56,8 +63,11 @@ export interface FileChange {
   change: ChangeKind;
 }
 
-/** A file with both staged and unstaged changes is in both lists. */
+/** A file with staged and unstaged changes is in `staged` and `unstaged`. One in conflict is only in `conflicted`. */
 export interface ListedChanges {
+  /** The checkout's folder, with a slash at its end. All paths are relative to it. */
+  root: string;
   staged: FileChange[];
   unstaged: FileChange[];
+  conflicted: string[];
 }

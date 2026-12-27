@@ -11,6 +11,8 @@ Also tried with git 2.56.1, which leaves the files in the same state.
   and new ones. Otherwise it changes nothing, exits with 1, and lists the files in the way, each on a line that starts
   with a tab. The tab isn't part of the translated text (`display_error_msgs` in git's `unpack-trees.c`). When an
   untracked folder is in the way, it lists the folder.
+- **Git cuts each error message off after 4096 bytes**, in the middle of a file's name (`vreportf` in git's `usage.c`).
+  Of 120 files in the way, it listed 88 and `packages/`, which looks like a folder.
 - **It deletes files with only staged changes in a folder that the target branch has replaced with a file**, without an
   error. Of the files with unstaged changes in such a folder, it lists one per try.
 - **It drops an unstaged deletion** of a file that differs on the target branch, whose version then appears.
