@@ -102,8 +102,9 @@ Also tried with git 2.56.1, which leaves the files in the same state.
 - **`git clean --force` skips an untracked repository, and `git restore --no-recurse-submodules` any change in a
   submodule**, without an error. With `submodule.recurse=true` and without that flag, `git restore` drops the edits
   inside the submodule, staged ones too.
-- **`GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` in the environment lead `git` to another repository**, whatever
-  folder it runs in. The library's `Repository.discover` ignores them.
+- **`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` in the environment lead `git` to another
+  repository**, whatever folder it runs in. The library's `Repository.discover` ignores them. With `GIT_COMMON_DIR` set
+  to another clone, a commit succeeds, but its objects are in that clone, and the branch points to a missing commit.
 - `git restore --staged` fails before the first commit. `git reset -- <path>` works there.
 - **`git merge` and `git stash apply` print conflicts on stdout**, and `git commit` its "nothing to commit", also with
   `--quiet`. In git 2.56.1, `git stash pop --quiet` no longer prints conflicts.
@@ -118,6 +119,8 @@ Also tried with git 2.56.1, which leaves the files in the same state.
   goes on, and `execFile` waits for it. `--kill-after` doesn't help, because `timeout` ends together with git.
 - **`execFile` keeps waiting after git has ended while a background process of a hook holds git's output.** Its own
   `timeout` ends the wait, and it reports success if git had succeeded.
+- **`execFile` also stops git when its output goes over `maxBuffer`**, with SIGTERM unless `killSignal` names another
+  signal. `timeout` passes that signal on to git and its hooks.
 - **SIGTERM to a hook run by pre-commit or lint-staged loses the unstaged changes**, which these tools put away while
   they run. After an interrupt they put them back.
 - **An interrupt while git updates files leaves some of them updated** and the branch at its old commit. The next

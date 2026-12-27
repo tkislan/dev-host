@@ -266,12 +266,14 @@ export class GitService {
             ...process.env,
             // The library ignores these, and git would follow them to another repository.
             GIT_DIR: undefined,
+            GIT_COMMON_DIR: undefined,
             GIT_WORK_TREE: undefined,
             GIT_INDEX_FILE: undefined,
             GIT_TERMINAL_PROMPT: "0",
           },
           maxBuffer: MAX_OUTPUT_BYTES,
           timeout: this.timeoutMs + OPEN_OUTPUT_LIMIT_MS,
+          killSignal: "SIGINT",
         },
         (error, stdout, stderr) => {
           if (error === null) {

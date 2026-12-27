@@ -92,14 +92,17 @@ await test("ignores a repository named in the host's environment", TIMEOUT, asyn
   process.env = {
     ...GIT_ENVIRONMENT,
     GIT_DIR: join(other, ".git"),
+    GIT_COMMON_DIR: join(other, ".git"),
     GIT_WORK_TREE: other,
     GIT_INDEX_FILE: join(other, ".git", "index"),
   };
   write(checkout, { file: "mine" });
 
   await service.stage({ directory: checkout, paths: ["file"] });
+  await service.commit({ directory: checkout, message: "change" });
 
-  assert.deepEqual(changes(), ["M  file"]);
+  assert.equal(git(checkout, "show", "HEAD:file"), "mine");
+  assert.deepEqual(changes(), []);
 });
 
 await test("unstages before the first commit", TIMEOUT, async () => {
@@ -624,15 +627,24 @@ await test("lists changes and acts in another repository during a commit", TIMEO
   await committed;
 });
 
-await test("leaves git's output out of the message when it is too long", TIMEOUT, async () => {
-  addHook("pre-commit", "head -c 17000000 /dev/zero");
-  changeStagedAndUnstaged();
+await test(
+  "interrupts an action with too much output, and leaves that out of the message",
+  TIMEOUT,
+  async (t) => {
+    addHook(
+      "pre-commit",
+      "trap 'touch ../interrupted; exit 1' INT; head -c 17000000 /dev/zero; while [ -d .git ]; do sleep 0.1; done",
+    );
+    changeStagedAndUnstaged();
 
-  await assert.rejects(service.commit({ directory: checkout, message: "change" }), {
-    reason: "other",
-    message: "stderr maxBuffer length exceeded",
-  });
-});
+    await assert.rejects(service.commit({ directory: checkout, message: "change" }), {
+      reason: "other",
+      message: "stderr maxBuffer length exceeded",
+    });
+
+    await t.waitFor(() => assert(existsSync(join(root, "interrupted"))), { timeout: 5_000 });
+  },
+);
 
 await test("reports a folder that isn't in a checkout", TIMEOUT, async () => {
   await assert.rejects(service.listChanges({ directory: root }), { reason: "notFound" });
