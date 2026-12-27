@@ -1,7 +1,27 @@
 # Changing a checkout with the `git` command
 
-Tried on 2026-12-26 on Ubuntu 24.04 with git 2.43.0, `timeout` from coreutils 9.4, `@napi-rs/simple-git` 1.2.0, and
-Node 22.19.0 and 26.15.0, in new repositories without a user's or system's git configuration.
+Tried on 2026-12-26 and 2026-12-27 on Ubuntu 24.04 with git 2.43.0, `timeout` from coreutils 9.4,
+`@napi-rs/simple-git` 1.2.0, and Node 22.19.0 and 26.15.0, in new repositories without a user's or system's git
+configuration.
+
+## Listing changes
+
+- **`git status --porcelain=v1 -z` prints names as they are**, each entry ending in a NUL byte, and git promises to
+  [keep this format](https://git-scm.com/docs/git-status#_porcelain_format_version_1). `switch`, `stash` and `pull` have
+  nothing like it.
+- **Some of the user's settings still change it**, such as `status.showUntrackedFiles` and `status.renames`.
+  `--untracked-files=all` and `--no-renames` override them.
+- **Without `--no-optional-locks`, it saves new file times in the index and locks it for that.** With lists running all
+  the time, 14 of 150 `git add` failed because `index.lock` existed, and none with the flag.
+- **After `git rm --cached <file>`, that file has two entries**, `D ` and `??`.
+- **A file added with `git add -N` is ` A`.** `git clean --force -- <file>` skips it without an error, and `git restore`
+  empties it. After `git update-index --force-remove` it is untracked. `git rm --cached` does that too, but takes its
+  paths as patterns, and fails when the file has replaced a tracked folder.
+- **The library's `statusesAsync` can give another list.** It lists a file with a `clean` filter, as in Git LFS, as
+  modified when only its time has changed, and every file outside a sparse checkout as deleted. It leaves out names that
+  aren't UTF-8, and has a file added with `git add -N` as staged and modified. It failed in 5 of about 7,800 lists
+  during checkouts, also with the code `NotFound`, when a file disappeared while it read. `git status` failed in none of
+  4,900.
 
 ## Switching branches
 

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,7 +50,7 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
   remove("deleted");
   write(checkout, {
     "sub/file": "mine",
-    "-new*": "mine",
+    "-new*": "old",
     "-new#": "mine",
     "new/a": "",
   });
@@ -61,14 +69,19 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
   });
 
   await service.stage({ directory, paths });
-  assert.deepEqual(changes(), ["A  -new*", "D  deleted", "M  sub/file", "?? -new#", "?? new/a"]);
+  assert.deepEqual(changes(), ["R  deleted -> -new*", "M  sub/file", "?? -new#", "?? new/a"]);
+  write(checkout, { "sub/file": "later" });
   listed = await service.listChanges({ directory });
   assert.deepEqual(byPath(listed.staged), {
     "-new*": "added",
     deleted: "deleted",
     "sub/file": "modified",
   });
-  assert.deepEqual(byPath(listed.unstaged), { "-new#": "added", "new/a": "added" });
+  assert.deepEqual(byPath(listed.unstaged), {
+    "-new#": "added",
+    "sub/file": "modified",
+    "new/a": "added",
+  });
 
   git(checkout, "add", "--all");
   await service.unstage({ directory, paths });
@@ -101,8 +114,8 @@ await test("unstages before the first commit", TIMEOUT, async () => {
 });
 
 await test("lists a conflict apart from the other changes", TIMEOUT, async () => {
-  commitOnBranch("topic", { file: "topic" });
-  commit(checkout, { file: "mine" });
+  commitOnBranch("topic", { file: "topic", new: "topic" });
+  commit(checkout, { file: "mine", new: "mine" });
   assert.throws(() => git(checkout, "merge", "--quiet", "topic"));
   changeStagedAndUnstaged();
 
@@ -113,24 +126,36 @@ await test("lists a conflict apart from the other changes", TIMEOUT, async () =>
     {
       staged: [{ path: "staged", change: "modified" }],
       unstaged: [{ path: "unstaged", change: "modified" }],
-      conflicted: ["file"],
+      conflicted: ["file", "new"],
     },
   );
 });
 
+await test("lists changes without locking git's index", TIMEOUT, async () => {
+  // A plain `git status` locks the index to save this new time in it.
+  utimesSync(join(checkout, "file"), 1, 1);
+  const index = read(".git/index");
+
+  await service.listChanges({ directory: checkout });
+
+  assert.equal(read(".git/index"), index);
+});
+
 await test("rejects unstaged changes and untracked files, not staged ones", TIMEOUT, async () => {
-  commit(checkout, { "-a*": "old", "-a#": "old", deleted: "old" });
+  commit(checkout, { "-a*": "old", "-a#": "old", deleted: "old", "-*/a": "old" });
   write(checkout, { "-a*": "staged" });
   git(checkout, "add", "--all");
-  write(checkout, { "-a*": "mine", "-a#": "mine", "-new*": "", "-new#": "", "new/a": "" });
   remove("deleted");
+  remove("-*");
+  write(checkout, { "-a*": "mine", "-a#": "mine", "-*": "", "-new#": "", "new/a": "" });
 
   await service.reject({ directory: checkout, paths: ["-a*", "deleted"] });
-  assert.deepEqual(changes(), [" M -a#", "M  -a*", "?? -new#", "?? -new*", "?? new/a"]);
+  assert.deepEqual(changes(), [" D -*/a", " M -a#", "M  -a*", "?? -*", "?? -new#", "?? new/a"]);
   assert.equal(read("-a*"), "staged");
 
-  await service.reject({ directory: checkout, paths: ["-new*", "new/a"] });
-  assert.deepEqual(changes(), [" M -a#", "M  -a*", "?? -new#"]);
+  git(checkout, "add", "--intent-to-add", "new/a");
+  await service.reject({ directory: checkout, paths: ["-*", "new/a"] });
+  assert.deepEqual(changes(), [" D -*/a", " M -a#", "M  -a*", "?? -new#"]);
 });
 
 await test("rejects nothing when git doesn't know one of the paths", TIMEOUT, async () => {
@@ -561,6 +586,16 @@ await test("lists changes and acts in another repository during a commit", TIMEO
   assert.deepEqual(changes(other), ["M  file"]);
   write(root, { finish: "" });
   await committed;
+});
+
+await test("leaves git's output out of the message when it is too long", TIMEOUT, async () => {
+  addHook("pre-commit", "head -c 17000000 /dev/zero");
+  changeStagedAndUnstaged();
+
+  await assert.rejects(service.commit({ directory: checkout, message: "change" }), {
+    reason: "other",
+    message: "stderr maxBuffer length exceeded",
+  });
 });
 
 await test("reports a folder that isn't in a checkout", TIMEOUT, async () => {

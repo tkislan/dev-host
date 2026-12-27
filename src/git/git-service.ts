@@ -1,4 +1,4 @@
-import { Repository, type FileStatus } from "@napi-rs/simple-git";
+import { Repository } from "@napi-rs/simple-git";
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { hasCode } from "../common/has-code.ts";
@@ -23,6 +23,21 @@ const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 // Git cuts an error message off after this many bytes, in the middle of a file's name.
 const GIT_MESSAGE_BYTES = 4096;
 
+// Without `--no-optional-locks`, a list can lock the index and make a running action fail.
+const STATUS = [
+  "--no-optional-locks",
+  "status",
+  "--porcelain=v1",
+  "-z",
+  "--no-renames",
+  "--untracked-files=all",
+];
+const CHANGE_KINDS = new Map<string, ChangeKind>([
+  ["A", "added"],
+  ["M", "modified"],
+  ["T", "modified"],
+  ["D", "deleted"],
+]);
 // `pull.rebase` makes even `--ff-only` refuse uncommitted changes, `merge.autoStash` can leave conflicts in them, and
 // `--squash` in `branch.<name>.mergeOptions` stages the new commits' changes without moving the branch.
 const PULL = ["pull", "--quiet", "--no-rebase", "--ff-only", "--no-autostash", "--no-squash"];
@@ -52,20 +67,9 @@ export class GitService {
     this.timeoutMs = timeoutMs;
   }
 
-  /** Doesn't wait for a running action, and can fail or show a state in the middle of one. */
+  /** Doesn't wait for a running action, and can show a state in the middle of one. */
   listChanges({ directory }: DirectoryParams): Promise<ListedChanges> {
-    return withReason(async () => {
-      const { repository, root } = openRepository(directory);
-      const files = await repository.statusesAsync({ recurseUntrackedDirs: true });
-      return {
-        root,
-        staged: changesOf(files, stagedChange),
-        unstaged: changesOf(files, unstagedChange),
-        conflicted: files.flatMap((file) =>
-          file.isConflicted && file.path !== undefined ? [file.path] : [],
-        ),
-      };
-    });
+    return withReason(() => this.readChanges(openRepository(directory).root));
   }
 
   stage({ directory, paths }: PathsParams): Promise<null> {
@@ -83,20 +87,21 @@ export class GitService {
     });
   }
 
-  /** Drops the unstaged changes for good, and deletes the files that git doesn't track. */
+  /** Drops the unstaged changes for good, which deletes the files that `unstaged` has as `added`. */
   reject({ directory, paths }: PathsParams): Promise<null> {
-    return this.inTurn(directory, async ({ repository, root }) => {
-      const files = await repository.statusesAsync({ recurseUntrackedDirs: true });
-      const newPaths = new Set(files.filter((file) => file.isWtNew).map((file) => file.path));
-      const tracked = paths.filter((path) => !newPaths.has(path));
-      const untracked = paths.filter((path) => newPaths.has(path));
+    return this.inTurn(directory, async ({ root }) => {
+      const added = pathsOf((await this.readChanges(root)).unstaged, "added");
+      const toRestore = paths.filter((path) => !added.has(path));
+      const toDelete = paths.filter((path) => added.has(path));
       // The restore goes first because it fails on an unknown path before it changes anything.
-      if (tracked.length > 0) {
+      if (toRestore.length > 0) {
         // With `submodule.recurse`, git would also drop what is staged inside a submodule.
         const restore = ["restore", "--worktree", "--no-recurse-submodules"];
-        await this.git(root, "--literal-pathspecs", ...restore, "--", ...tracked);
+        await this.git(root, "--literal-pathspecs", ...restore, "--", ...toRestore);
       }
-      if (untracked.length > 0) {
+      if (toDelete.length > 0) {
+        // `git clean` skips files added with `git add --intent-to-add`.
+        await this.git(root, "update-index", "--force-remove", "--", ...toDelete);
         await this.git(
           root,
           "--literal-pathspecs",
@@ -104,7 +109,7 @@ export class GitService {
           "--force",
           "--quiet",
           "--",
-          ...untracked,
+          ...toDelete,
         );
       }
       return null;
@@ -151,14 +156,13 @@ export class GitService {
    * lists those files. The call fails instead when their names take more than about 4 KB.
    */
   checkout({ directory, branch, filesInTheWay }: CheckoutParams): Promise<CheckoutResult> {
-    return this.inTurn(directory, async ({ repository, root }) => {
+    return this.inTurn(directory, async ({ root }) => {
       const result = await this.switchBranch(root, branch);
       if (result.switched || filesInTheWay === undefined) {
         return result;
       }
 
-      const files = await repository.statusesAsync();
-      const deleted = new Set(files.filter((file) => file.isIndexDeleted).map((file) => file.path));
+      const deleted = pathsOf((await this.readChanges(root)).staged, "deleted");
       const stagedDeletions = result.inTheWay.filter((path) => deleted.has(path));
       if (filesInTheWay === "merge" && stagedDeletions.length > 0) {
         // After a staged rename, git would drop the branch's changes to the file without an error.
@@ -220,6 +224,28 @@ export class GitService {
     });
   }
 
+  private async readChanges(root: string): Promise<ListedChanges> {
+    const output = await this.git(root, ...STATUS);
+    const changes: ListedChanges = { root, staged: [], unstaged: [], conflicted: [] };
+    for (const entry of output.split("\0").slice(0, -1)) {
+      const codes = entry.slice(0, 2);
+      const path = entry.slice(3);
+      if (/U|AA|DD/.test(codes)) {
+        changes.conflicted.push(path);
+        continue;
+      }
+      const staged = CHANGE_KINDS.get(codes.charAt(0));
+      if (staged !== undefined) {
+        changes.staged.push({ path, change: staged });
+      }
+      const unstaged = codes === "??" ? "added" : CHANGE_KINDS.get(codes.charAt(1));
+      if (unstaged !== undefined) {
+        changes.unstaged.push({ path, change: unstaged });
+      }
+    }
+    return changes;
+  }
+
   private async switchBranch(root: string, branch: string): Promise<CheckoutResult> {
     try {
       await this.git(root, ...SWITCH, "--", branch);
@@ -279,10 +305,11 @@ export class GitService {
           } else if (error.code === TIMEOUT_EXIT_CODE) {
             reject(new FailedOperation("other", `git didn't finish within ${seconds} seconds`));
           } else {
-            // Git prints conflicts and "nothing to commit" on stdout.
-            const output = `${stderr}${stdout}`.trim() || error.message.trim();
+            // Git prints conflicts and "nothing to commit" on stdout. A code that is a string is Node's own error.
+            const output = typeof error.code === "string" ? "" : `${stderr}${stdout}`.trim();
+            const reason = output || error.message.trim();
             // Git names the user whose password it lacks, which is the token in `https://<token>@github.com/`.
-            reject(new FailedOperation("other", output.replaceAll(/:\/\/[^\s/]*@/g, "://")));
+            reject(new FailedOperation("other", reason.replaceAll(/:\/\/[^\s/]*@/g, "://")));
           }
         },
       );
@@ -346,32 +373,6 @@ function isUnpublished(repository: Repository): boolean {
   }
 }
 
-function changesOf(
-  files: FileStatus[],
-  changeOf: (file: FileStatus) => ChangeKind | undefined,
-): FileChange[] {
-  return files.flatMap((file) => {
-    const change = changeOf(file);
-    return file.path === undefined || change === undefined ? [] : [{ path: file.path, change }];
-  });
-}
-
-function stagedChange(file: FileStatus): ChangeKind | undefined {
-  if (file.isIndexNew) {
-    return "added";
-  }
-  if (file.isIndexDeleted) {
-    return "deleted";
-  }
-  return file.isIndexModified || file.isIndexTypechange ? "modified" : undefined;
-}
-
-function unstagedChange(file: FileStatus): ChangeKind | undefined {
-  if (file.isWtNew) {
-    return "added";
-  }
-  if (file.isWtDeleted) {
-    return "deleted";
-  }
-  return file.isWtModified || file.isWtTypechange ? "modified" : undefined;
+function pathsOf(list: FileChange[], kind: ChangeKind): Set<string> {
+  return new Set(list.filter(({ change }) => change === kind).map(({ path }) => path));
 }

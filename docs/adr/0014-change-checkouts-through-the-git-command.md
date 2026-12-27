@@ -12,9 +12,17 @@ cost the user any changes that they didn't choose to discard.
 ## Decision
 
 The host changes a checkout with the `git` command. The exit code says whether it worked, and the host passes on what
-git prints without interpreting it, with three exceptions: it takes the names of the files in the way of a switch from
-git's message, it reads the stash from `git stash list`, which the library can't list, and it removes the user name and
-password from URLs. It reads everything else through the library, as 0008 says.
+git prints without interpreting it, with these exceptions:
+
+- It reads the changed files from `git status --porcelain=v1 -z`, a format that git keeps stable for scripts, and the
+  stash from `git stash list`.
+- It takes the names of the files in the way of a switch from git's message, because `git switch` has no such format.
+- It removes the user name and password from URLs.
+
+The library still finds the repository, says whether a branch is published, and reads the branch and commit that the
+host reports (0008).
+
+The actions work like this:
 
 - A commit takes only what is staged.
 - A pull refuses when both sides have commits.
@@ -35,6 +43,14 @@ password from URLs. It reads everything else through the library, as 0008 says.
 
 - **The library alone.** It needs no `git` on the machine, but version 1.2.0 has no stash, merge or rebase. Its
   asynchronous fetch and push accept no callbacks, so they can't ask for credentials.
+- **Listing the changes through the library.** It parses nothing, and takes 0.4 ms in a small repository instead of 9,
+  though as long with 20,000 files. But it can disagree with the command that then stages or rejects the files: it lists
+  a Git LFS file as modified after only its time has changed, and every file outside a sparse checkout as deleted. A few
+  of its lists failed during a checkout.
+- **[`simple-git`](https://github.com/steveukx/git-js) 4.3.0, which runs the `git` command.** It is popular, maintained,
+  and reads git's status correctly. It would save the few lines that split the output, but brings five dependencies, and
+  its time limit stops only git and not the hooks. The packages that only parse the format are hardly used, or were
+  last changed in 2023 or earlier.
 - **Bringing all changes along through the stash, and undoing everything on a conflict.** The user never has to choose,
   but every switch then takes the detour, and `git stash` loses changes of its own
   ([in which cases](../kb/git-command.md)). Guarding against those and undoing a half-finished switch was most of the
@@ -46,8 +62,8 @@ password from URLs. It reads everything else through the library, as 0008 says.
 
 ## Consequences
 
-- These actions need `git` and `timeout` on the machine. macOS doesn't have `timeout`. Publishing a new branch needs
-  git 2.37, for `push.autoSetupRemote`.
+- The actions and the list of changes need `git` and `timeout` on the machine. macOS doesn't have `timeout`. Publishing
+  a new branch needs git 2.37, for `push.autoSetupRemote`.
 - A hook that needs more than 2 minutes can't finish from the app. A commit or push that waits for it can't either, but
   the commit exists when it was a `post-commit` hook, although the action failed.
 - When the names of the files in the way take more than about 4 KB, git cuts off its message, so the host can't know
@@ -68,8 +84,9 @@ password from URLs. It reads everything else through the library, as 0008 says.
   restores the files as unstaged.
 - A checkout leaves submodules as they are, also with `submodule.recurse=true`. A submodule shows up as modified when
   the target branch has another commit of it.
-- A list of the changes can fail, or show a state in the middle, while a checkout runs. The app lists them again after
-  each action.
+- A list of the changes that takes more than 16 MB fails.
+- A list of the changes can show a state in the middle of a running checkout. The app lists them again after each
+  action.
 - A failing `post-checkout` hook fails a checkout that is already made. Files that should have been merged or discarded
   are then still in the stash.
 - A pull replaces an ignored file that a new commit tracks, as plain `git pull` does.

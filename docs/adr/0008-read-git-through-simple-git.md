@@ -1,6 +1,7 @@
 # 0008: Read git through @napi-rs/simple-git
 
-- Status: Accepted
+- Status: Accepted, extended by [0014](0014-change-checkouts-through-the-git-command.md), which changes checkouts and
+  lists their changes with the `git` command
 - Date: 2026-12-24
 
 ## Context
