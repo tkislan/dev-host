@@ -22,6 +22,7 @@ which made the host.
 - [0012: Ship no standalone executable for now](adr/0012-ship-no-standalone-executable-for-now.md)
 - [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
 - [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
+- [0016: Update dependencies with Renovate, minor and patch versions in one pull request](adr/0016-update-dependencies-with-renovate.md)
 
 ## Knowledge
 

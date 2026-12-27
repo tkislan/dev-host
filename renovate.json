@@ -1,0 +1,34 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":separateMultipleMajorReleases", "group:allNonMajor"],
+  "prConcurrentLimit": 5,
+  "reviewers": ["tkislan"],
+  "prNotPendingHours": 1,
+  "minimumReleaseAge": "5 days",
+  "packageRules": [
+    {
+      "description": "The types stay on the oldest Node major that Pi supports, so that the typecheck finds APIs it doesn't have",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The version in the workflow is the oldest Node that package.json allows; the newer one comes from .nvmrc",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["node"],
+      "enabled": false
+    },
+    {
+      "description": "oxlint-tsgolint has to fit the TypeScript version, and has the same major version",
+      "matchPackageNames": ["oxlint-tsgolint", "typescript"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "TypeScript and oxlint-tsgolint"
+    },
+    {
+      "description": "Renovate doesn't recognize a tag such as verify/v0.5.1 as a version",
+      "matchPackageNames": ["github/gh-actions-lock"],
+      "overrideDatasource": "github-tags",
+      "versioning": "regex:^verify/v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    }
+  ]
+}
