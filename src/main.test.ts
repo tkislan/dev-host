@@ -125,7 +125,7 @@ await test("ends the command of a running session when its terminal closes", TIM
   sendCall(socket, 1, "startSession", { prompt: "run touch started; sleep 1; touch survived" });
   await receiveResult(socket);
   while (!existsSync(join(directory, "started"))) {
-    await delay(10);
+    await delay(10, undefined, { signal: t.signal });
   }
 
   host.kill("SIGHUP");
