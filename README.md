@@ -23,9 +23,11 @@ npm ci --omit=dev
 ```
 
 Sessions use the model provider, the default model, the extensions and most other settings that Pi has on the machine.
-Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. No session starts while an extension fails
-to load, and an extension that you have changed needs a restart of the host. Sign in to a provider first, as the host's
-user: with `/login` in Pi, or with the provider's environment variable, such as `ANTHROPIC_API_KEY`, set for the host.
+Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. Pi's variables `PI_CODING_AGENT_DIR` and
+`PI_CODING_AGENT_SESSION_DIR` do: set them for the host if you set them for Pi. No session starts while an extension
+fails to load, and an extension that you have changed needs a restart of the host. Sign in to a provider first, as the
+host's user: with `/login` in Pi, or with the provider's environment variable, such as `ANTHROPIC_API_KEY`, set for the
+host.
 
 Then start the program from the checkout that it should report and run sessions in:
 

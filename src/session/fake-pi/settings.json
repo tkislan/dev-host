@@ -1,0 +1,5 @@
+{
+  "extensions": ["fake-model.ts"],
+  "defaultProvider": "fake",
+  "defaultModel": "fake-1"
+}

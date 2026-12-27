@@ -89,7 +89,7 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
   once: after a second call, a `session_shutdown` handler had run twice.
 - **`SessionManager.create(folder)` and `SessionManager.list(folder)` use the same store as the CLI**, so a session that
   `pi -p` ran in the folder is listed. With Pi's `sessionDir` setting the CLI stores its sessions elsewhere, and they
-  aren't.
+  aren't. The SDK also leaves out `PI_CODING_AGENT_SESSION_DIR`, which only the CLI reads, so the host passes it on.
 - **Two folders can share a store.** Pi names a folder's store after its path with `/` turned into `-`, so the sessions
   of `code/a-b` are also listed and read for `code/a/b`. The CLI does the same: `pi -c` in one continued the session of
   the other.
