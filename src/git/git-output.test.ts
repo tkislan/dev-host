@@ -28,12 +28,13 @@ const ODD_NAMES = [
   "it's",
   "back\\slash",
   "from -> to",
-  "UU conflicted",
-  "?? untracked",
-  "M  staged",
-  "U",
-  "AA",
-  "DD",
+  "1 .M N... 100644 file",
+  "u UU conflicted",
+  "? untracked",
+  "! ignored",
+  "# branch.head",
+  "u",
+  "1",
   "-dash",
   "--option",
   "*",
@@ -66,21 +67,21 @@ afterEach(() => {
 const CHANGES: {
   title: string;
   change: () => void;
-  output: string;
+  codes: string[];
   staged?: string[];
   unstaged?: string[];
 }[] = [
-  { title: "no changes", change: () => {}, output: "" },
+  { title: "no changes", change: () => {}, codes: [] },
   {
     title: "an edited file",
     change: () => write(checkout, { file: "new" }),
-    output: " M file\0",
+    codes: ["1 .M"],
     unstaged: ["modified file"],
   },
   {
     title: "an edited and staged file",
     change: () => stage({ file: "new" }),
-    output: "M  file\0",
+    codes: ["1 M."],
     staged: ["modified file"],
   },
   {
@@ -89,7 +90,7 @@ const CHANGES: {
       stage({ file: "new" });
       write(checkout, { file: "newer" });
     },
-    output: "MM file\0",
+    codes: ["1 MM"],
     staged: ["modified file"],
     unstaged: ["modified file"],
   },
@@ -99,39 +100,39 @@ const CHANGES: {
       stage({ file: "new" });
       remove("file");
     },
-    output: "MD file\0",
+    codes: ["1 MD"],
     staged: ["modified file"],
     unstaged: ["deleted file"],
   },
   {
     title: "a deleted file",
     change: () => remove("file"),
-    output: " D file\0",
+    codes: ["1 .D"],
     unstaged: ["deleted file"],
   },
   {
     title: "a staged deletion",
     change: () => git(checkout, "rm", "--quiet", "file"),
-    output: "D  file\0",
+    codes: ["1 D."],
     staged: ["deleted file"],
   },
   {
     title: "a staged deletion of a file that still exists",
     change: () => git(checkout, "rm", "--quiet", "--cached", "file"),
-    output: "D  file\0?? file\0",
+    codes: ["1 D.", "?"],
     staged: ["deleted file"],
     unstaged: ["added file"],
   },
   {
     title: "a new file",
     change: () => write(checkout, { new: "new" }),
-    output: "?? new\0",
+    codes: ["?"],
     unstaged: ["added new"],
   },
   {
     title: "a new and staged file",
     change: () => stage({ new: "new" }),
-    output: "A  new\0",
+    codes: ["1 A."],
     staged: ["added new"],
   },
   {
@@ -140,7 +141,7 @@ const CHANGES: {
       stage({ new: "new" });
       write(checkout, { new: "newer" });
     },
-    output: "AM new\0",
+    codes: ["1 AM"],
     staged: ["added new"],
     unstaged: ["modified new"],
   },
@@ -150,7 +151,7 @@ const CHANGES: {
       stage({ new: "new" });
       remove("new");
     },
-    output: "AD new\0",
+    codes: ["1 AD"],
     staged: ["added new"],
     unstaged: ["deleted new"],
   },
@@ -160,7 +161,7 @@ const CHANGES: {
       write(checkout, { new: "new" });
       git(checkout, "add", "--intent-to-add", "new");
     },
-    output: " A new\0",
+    codes: ["1 .A"],
     unstaged: ["added new"],
   },
   {
@@ -169,26 +170,37 @@ const CHANGES: {
       git(checkout, "rm", "--quiet", "--cached", "file");
       git(checkout, "add", "--intent-to-add", "file");
     },
-    output: "DA file\0",
+    codes: ["1 DA"],
     staged: ["deleted file"],
     unstaged: ["added file"],
   },
   {
+    title: "a file deleted after --intent-to-add, not as a conflict",
+    change: () => {
+      git(checkout, "rm", "--quiet", "--cached", "file");
+      git(checkout, "add", "--intent-to-add", "file");
+      remove("file");
+    },
+    codes: ["1 DD"],
+    staged: ["deleted file"],
+    unstaged: ["deleted file"],
+  },
+  {
     title: "a file that became executable",
     change: () => chmodSync(join(checkout, "file"), 0o755),
-    output: " M file\0",
+    codes: ["1 .M"],
     unstaged: ["modified file"],
   },
   {
     title: "a file that became a symbolic link",
     change: () => replaceWithLink("file"),
-    output: " T file\0",
+    codes: ["1 .T"],
     unstaged: ["modified file"],
   },
   {
     title: "a staged symbolic link in place of a file",
     change: () => stageLink("file"),
-    output: "T  file\0",
+    codes: ["1 T."],
     staged: ["modified file"],
   },
   {
@@ -197,7 +209,7 @@ const CHANGES: {
       stage({ file: "new" });
       replaceWithLink("file");
     },
-    output: "MT file\0",
+    codes: ["1 MT"],
     staged: ["modified file"],
     unstaged: ["modified file"],
   },
@@ -207,7 +219,7 @@ const CHANGES: {
       stage({ new: "new" });
       replaceWithLink("new");
     },
-    output: "AT new\0",
+    codes: ["1 AT"],
     staged: ["added new"],
     unstaged: ["modified new"],
   },
@@ -218,7 +230,7 @@ const CHANGES: {
       remove("file");
       symlinkSync("elsewhere", join(checkout, "file"));
     },
-    output: "TM file\0",
+    codes: ["1 TM"],
     staged: ["modified file"],
     unstaged: ["modified file"],
   },
@@ -228,7 +240,7 @@ const CHANGES: {
       stageLink("file");
       remove("file");
     },
-    output: "TD file\0",
+    codes: ["1 TD"],
     staged: ["modified file"],
     unstaged: ["deleted file"],
   },
@@ -239,7 +251,7 @@ const CHANGES: {
       remove("file");
       write(checkout, { file: "new" });
     },
-    output: "TT file\0",
+    codes: ["1 TT"],
     staged: ["modified file"],
     unstaged: ["modified file"],
   },
@@ -249,13 +261,13 @@ const CHANGES: {
       remove("file");
       write(checkout, { renamed: "old" });
     },
-    output: " D file\0?? renamed\0",
+    codes: ["1 .D", "?"],
     unstaged: ["deleted file", "added renamed"],
   },
   {
     title: "a staged rename, as a deleted and a new file",
     change: () => git(checkout, "mv", "file", "renamed"),
-    output: "D  file\0A  renamed\0",
+    codes: ["1 D.", "1 A."],
     staged: ["deleted file", "added renamed"],
   },
   {
@@ -264,7 +276,7 @@ const CHANGES: {
       remove("file");
       write(checkout, { "file/inner": "new" });
     },
-    output: " D file\0?? file/inner\0",
+    codes: ["1 .D", "?"],
     unstaged: ["deleted file", "added file/inner"],
   },
   {
@@ -273,7 +285,7 @@ const CHANGES: {
       remove("folder");
       write(checkout, { folder: "new" });
     },
-    output: " D folder/inner\0?? folder\0",
+    codes: ["1 .D", "?"],
     unstaged: ["deleted folder/inner", "added folder"],
   },
   {
@@ -282,7 +294,7 @@ const CHANGES: {
       write(checkout, { "new/a": "new", "new/deep/b": "new" });
       mkdirSync(join(checkout, "empty"));
     },
-    output: "?? new/a\0?? new/deep/b\0",
+    codes: ["?", "?"],
     unstaged: ["added new/a", "added new/deep/b"],
   },
   {
@@ -290,7 +302,7 @@ const CHANGES: {
     change: () => {
       write(checkout, { ".git/info/exclude": "file\nignored", file: "new", ignored: "new" });
     },
-    output: " M file\0",
+    codes: ["1 .M"],
     unstaged: ["modified file"],
   },
   {
@@ -299,7 +311,7 @@ const CHANGES: {
       git(checkout, "init", "--quiet", "--initial-branch=main", "nested");
       commit(join(checkout, "nested"), { inner: "new" });
     },
-    output: "?? nested/\0",
+    codes: ["?"],
     unstaged: ["added nested/"],
   },
   {
@@ -308,19 +320,19 @@ const CHANGES: {
       stage({ "folder/inner": "new", z: "new" });
       write(checkout, { file: "new", a: "new" });
     },
-    output: " M file\0M  folder/inner\0A  z\0?? a\0",
+    codes: ["1 .M", "1 M.", "1 A.", "?"],
     staged: ["modified folder/inner", "added z"],
     unstaged: ["modified file", "added a"],
   },
 ];
 
-for (const { title, change, output, staged = [], unstaged = [] } of CHANGES) {
+for (const { title, change, codes, staged = [], unstaged = [] } of CHANGES) {
   await test(`parseStatus lists ${title}`, () => {
     change();
 
     const printed = run(STATUS).stdout;
 
-    assert.equal(printed, output);
+    assert.deepEqual(codesOf(printed), codes);
     assert.deepEqual(summary(parseStatus(printed)), { staged, unstaged, conflicted: [] });
   });
 }
@@ -332,7 +344,7 @@ await test("parseStatus lists new files before the first commit", () => {
 
   const { stdout } = run(STATUS);
 
-  assert.equal(stdout, "A  staged\0?? unstaged\0");
+  assert.deepEqual(codesOf(stdout), ["1 A.", "?"]);
   assert.deepEqual(parseStatus(stdout), {
     staged: [{ path: "staged", change: "added" }],
     unstaged: [{ path: "unstaged", change: "added" }],
@@ -355,7 +367,7 @@ await test("parseStatus lists a submodule with any change inside as modified", (
 
   const { stdout } = run(STATUS);
 
-  assert.equal(stdout, " M edited\0 M extended\0 M moved\0");
+  assert.deepEqual(codesOf(stdout), ["1 .M", "1 .M", "1 .M"]);
   assert.deepEqual(summary(parseStatus(stdout)), {
     staged: [],
     unstaged: ["modified edited", "modified extended", "modified moved"],
@@ -380,17 +392,16 @@ await test("parseStatus lists each kind of conflict only as a conflict", () => {
 
   const { stdout } = run(STATUS);
 
-  assert.deepEqual(stdout.split("\0"), [
-    "AA bothAdded",
-    "UU bothEdited",
-    " M file",
-    "M  folder/inner",
-    "AU ourName",
-    "DD renamed",
-    "UA theirName",
-    "UD theyDeleted",
-    "DU weDeleted",
-    "",
+  assert.deepEqual(codesOf(stdout).toSorted(), [
+    "1 .M",
+    "1 M.",
+    "u AA",
+    "u AU",
+    "u DD",
+    "u DU",
+    "u UA",
+    "u UD",
+    "u UU",
   ]);
   assert.deepEqual(summary(parseStatus(stdout)), {
     staged: ["modified folder/inner"],
@@ -413,7 +424,7 @@ await test("parseStatus lists a resolved conflict as staged", () => {
 
   const { stdout } = run(STATUS);
 
-  assert.equal(stdout, "M  file\0");
+  assert.deepEqual(codesOf(stdout), ["1 M."]);
   assert.deepEqual(summary(parseStatus(stdout)), {
     staged: ["modified file"],
     unstaged: [],
@@ -469,7 +480,7 @@ await test("parseStatus reads the same with the user's settings for colors, colu
 
   const { stdout } = run(STATUS);
 
-  assert.equal(stdout, "D  file\0A  renamed\0?? new/ünï\0");
+  assert.deepEqual(codesOf(stdout), ["#", "1 D.", "1 A.", "?"]);
   assert.deepEqual(summary(parseStatus(stdout)), {
     staged: ["deleted file", "added renamed"],
     unstaged: ["added new/ünï"],
@@ -789,6 +800,11 @@ function run(args: string[], input = ""): { stdout: string; stderr: string } {
 
 function switchTo(branch: string): { stdout: string; stderr: string } {
   return run(["switch", "--quiet", "--no-overwrite-ignore", branch]);
+}
+
+// Leaves out the modes and ids that git prints between these codes and the path.
+function codesOf(output: string): string[] {
+  return output.match(/(?<=^|\0)(?:[?#]|[1u] ..)/g) ?? [];
 }
 
 function summary({ staged, unstaged, conflicted }: ReturnType<typeof parseStatus>): {

@@ -4,7 +4,7 @@ import type { ChangeKind, ListedChanges, StashEntry } from "./types.ts";
 export const STATUS = [
   "--no-optional-locks",
   "status",
-  "--porcelain=v1",
+  "--porcelain=v2",
   "-z",
   "--no-renames",
   "--untracked-files=all",
@@ -23,19 +23,23 @@ const GIT_MESSAGE_BYTES = 4096;
 export function parseStatus(output: string): Omit<ListedChanges, "root"> {
   const changes: Omit<ListedChanges, "root"> = { staged: [], unstaged: [], conflicted: [] };
   for (const entry of output.split("\0").slice(0, -1)) {
-    const codes = entry.slice(0, 2);
-    const path = entry.slice(3);
-    if (/U|AA|DD/.test(codes)) {
-      changes.conflicted.push(path);
-      continue;
-    }
-    const staged = CHANGE_KINDS.get(codes.charAt(0));
-    if (staged !== undefined) {
-      changes.staged.push({ path, change: staged });
-    }
-    const unstaged = codes === "??" ? "added" : CHANGE_KINDS.get(codes.charAt(1));
-    if (unstaged !== undefined) {
-      changes.unstaged.push({ path, change: unstaged });
+    // Git separates the fields with one space, and the path comes last.
+    const fields = entry.split(" ");
+    const [type, codes = ""] = fields;
+    if (type === "?") {
+      changes.unstaged.push({ path: fields.slice(1).join(" "), change: "added" });
+    } else if (type === "u") {
+      changes.conflicted.push(fields.slice(10).join(" "));
+    } else if (type === "1") {
+      const path = fields.slice(8).join(" ");
+      const staged = CHANGE_KINDS.get(codes.charAt(0));
+      if (staged !== undefined) {
+        changes.staged.push({ path, change: staged });
+      }
+      const unstaged = CHANGE_KINDS.get(codes.charAt(1));
+      if (unstaged !== undefined) {
+        changes.unstaged.push({ path, change: unstaged });
+      }
     }
   }
   return changes;

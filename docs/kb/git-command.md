@@ -6,24 +6,26 @@ configuration.
 
 ## Listing changes
 
-- **`git status --porcelain=v1 -z` prints names as they are**, each entry ending in a NUL byte, and git promises to
-  [keep this format](https://git-scm.com/docs/git-status#_porcelain_format_version_1). `switch`, `stash` and `pull` have
-  nothing like it.
+- **`git status --porcelain=v2 -z` prints names as they are**, each entry ending in a NUL byte, in a
+  [format for scripts](https://git-scm.com/docs/git-status#_porcelain_format_version_2). Version 2 is the latest: git
+  2.43.0 and 2.56.1 refuse `v3`. The order of tracked files is undefined.
 - **Some of the user's settings still change it**, such as `status.showUntrackedFiles` and `status.renames`.
-  `--untracked-files=all` and `--no-renames` override them.
+  `--untracked-files=all` and `--no-renames` override them. `status.showStash` adds a line that starts with `#`.
 - **Without `--no-optional-locks`, it saves new file times in the index and locks it for that.** With lists running all
   the time, 14 of 150 `git add` failed because `index.lock` existed, and none with the flag.
-- **After `git rm --cached <file>`, that file has two entries**, `D ` and `??`.
-- **`DD` can also mean a file without a conflict**: after `git rm --cached <file>`, `git add -N <file>` and deleting it.
-  `git ls-files --unmerged` is empty then.
-- **A file added with `git add -N` is ` A`.** `git clean --force -- <file>` skips it without an error, and `git restore`
-  empties it. After `git update-index --force-remove` it is untracked. `git rm --cached` does that too, but takes its
-  paths as patterns, and fails when the file has replaced a tracked folder.
+- **After `git rm --cached <file>`, that file has two entries**, `1 D.` and `?`.
+- **In version 1, `DD` can also mean a file without a conflict**, after `git rm --cached <file>`, `git add -N <file>`
+  and deleting it. Version 2 has `1 DD` for it, and `u DD` for a conflict.
+- **A file added with `git add -N` is `1 .A`.** `git clean --force -- <file>` skips it without an error, and
+  `git restore` empties it. After `git update-index --force-remove` it is untracked. `git rm --cached` does that too, but
+  takes its paths as patterns, and fails when the file has replaced a tracked folder.
 - **The library's `statusesAsync` can give another list.** It lists a file with a `clean` filter, as in Git LFS, as
   modified when only its time has changed, and every file outside a sparse checkout as deleted. It leaves out names that
   aren't UTF-8, and has a file added with `git add -N` as staged and modified. It failed in 5 of about 7,800 lists
   during checkouts, also with the code `NotFound`, when a file disappeared while it read. `git status` failed in none of
   4,900.
+- **Of the service's other commands, only `push` and `commit` have `--porcelain`.** `push` then prints the result for
+  each branch, and `commit` commits nothing.
 
 ## Switching branches
 

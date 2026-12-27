@@ -14,8 +14,8 @@ cost the user any changes that they didn't choose to discard.
 The host changes a checkout with the `git` command. The exit code says whether it worked, and the host passes on what
 git prints without interpreting it, with these exceptions:
 
-- It reads the changed files from `git status --porcelain=v1 -z`, a format that git keeps stable for scripts, and the
-  stash from `git stash list`.
+- It reads the changed files from `git status --porcelain=v2 -z`, a format that git keeps stable for scripts, and the
+  stash from `git stash list`, in a format that the host sets.
 - It takes the names of the files in the way of a switch from git's message, because `git switch` has no such format.
 - It removes the user name and password from URLs.
 
