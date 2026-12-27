@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -134,6 +135,21 @@ await test("reads a stored message without content as an empty one", TIMEOUT, as
     { type: "assistant", content: [], error: undefined },
   ]);
 });
+
+await test(
+  "stores its sessions in the folder that PI_CODING_AGENT_SESSION_DIR names, and finds them there",
+  TIMEOUT,
+  async () => {
+    const sessionDirectory = join(root, "sessions");
+    process.env.PI_CODING_AGENT_SESSION_DIR = sessionDirectory;
+
+    const { id } = await sessions.startSession({ prompt: "hi" });
+
+    assert.equal((await readFinished(id)).length, 2);
+    assert.equal(readdirSync(sessionDirectory).length, 1);
+    assert.deepEqual(await listWithoutTimes(), [{ id, title: "hi", running: false }]);
+  },
+);
 
 await test("starts no session when an extension can't be loaded", TIMEOUT, async () => {
   mkdirSync(join(agentDirectory, "extensions"));

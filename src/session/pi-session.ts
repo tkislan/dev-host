@@ -10,6 +10,7 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { getSessionDirectory } from "./session-directory.ts";
 import type { ISession, ISessionOptions, SessionState } from "./types.ts";
 
 export class PiSession implements ISession {
@@ -27,7 +28,7 @@ export class PiSession implements ISession {
     this.directory = directory;
     this.prompt = prompt;
     this.onEnded = onEnded;
-    this.manager = SessionManager.create(directory);
+    this.manager = SessionManager.create(directory, getSessionDirectory());
     this.id = this.manager.getSessionId();
   }
 

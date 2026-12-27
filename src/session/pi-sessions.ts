@@ -7,6 +7,7 @@ import type {
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
 import type { SessionParams, StartSessionParams } from "../protocol/server-request.schema.d.ts";
+import { getSessionDirectory } from "./session-directory.ts";
 import { toTranscript } from "./transcript.ts";
 import type { ISession, ISessionFactory } from "./types.ts";
 
@@ -53,7 +54,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
   async listSessions(): Promise<SessionList> {
     // Looked up before Pi's store: a session that Pi stores and that ends meanwhile would be in neither.
     const running = [...this.sessions.values()].filter(({ state }) => state === "running");
-    const stored = await SessionManager.list(this.directory);
+    const stored = await SessionManager.list(this.directory, getSessionDirectory());
     const storedIds = new Set(stored.map(({ id }) => id));
     const listed = [
       ...stored.map(({ id, firstMessage, modified }) => ({ id, title: firstMessage, modified })),
@@ -84,7 +85,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
 }
 
 function openStoredSession(directory: string, id: string): SessionManager {
-  const path = SessionManager.findById(directory, id);
+  const path = SessionManager.findById(directory, id, getSessionDirectory());
   if (path === undefined) {
     throw new FailedOperation("notFound", `There is no session ${id}`);
   }
