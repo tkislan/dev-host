@@ -236,19 +236,28 @@ await test("refuses to pull, sync and push when both sides have commits", TIMEOU
   }
 });
 
-await test("push and sync publish a branch, and then its later commits", TIMEOUT, async () => {
-  for (const action of ["push", "sync"] as const) {
-    git(checkout, "switch", "--quiet", "--create", action);
-    for (const content of ["first", "second"]) {
-      commit(checkout, { [action]: content });
+await test(
+  "push and sync publish the current branch and its later commits, and no other",
+  TIMEOUT,
+  async () => {
+    const main = commitOf(remote, "main");
+    commit(checkout, { file: "mine" });
+    // With this setting, git itself would push `main` and leave out a new branch.
+    git(checkout, "config", "push.default", "matching");
+    for (const action of ["push", "sync"] as const) {
+      git(checkout, "switch", "--quiet", "--create", action);
+      for (const content of ["first", "second"]) {
+        commit(checkout, { [action]: content });
 
-      await service[action]({ directory: checkout });
+        await service[action]({ directory: checkout });
 
-      assert.equal(commitOf(remote, action), commitOf(checkout, "HEAD"), `${action} ${content}`);
-      assert.deepEqual(status(), [`## ${action}...origin/${action}`]);
+        assert.equal(commitOf(remote, action), commitOf(checkout, "HEAD"), `${action} ${content}`);
+        assert.equal(commitOf(remote, "main"), main);
+        assert.deepEqual(status(), [`## ${action}...origin/${action}`]);
+      }
     }
-  }
-});
+  },
+);
 
 await test("sync doesn't recreate a branch that was deleted on the remote", TIMEOUT, async () => {
   git(checkout, "switch", "--quiet", "--create", "topic");
@@ -405,6 +414,19 @@ await test("fails when git still refuses to switch, and discards nothing", TIMEO
   assert.equal(git(checkout, "show", "stash@{0}:file"), "mine");
 });
 
+await test("fails when a hook fails after the switch, whatever it prints", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic" });
+  write(checkout, { unstaged: "mine" });
+  addHook("post-checkout", "printf 'Failed:\\n\\tunstaged\\n'; exit 1");
+
+  await assert.rejects(service.checkout({ directory: checkout, branch: "topic" }), {
+    reason: "other",
+    message: "Failed:\n\tunstaged",
+  });
+
+  assert.deepEqual(status(), ["## topic", " M unstaged"]);
+});
+
 await test("changes nothing when git cuts off the list of files in the way", TIMEOUT, async () => {
   // Git's limit is in bytes, and "ö" has two.
   const names = Array.from({ length: 150 }, (_, index) => `kömponent-with-a-long-name-${index}`);
@@ -457,6 +479,20 @@ await test("leaves the user's stash alone when it had nothing to stash", TIMEOUT
 
   assert.deepEqual(result, { switched: true });
   assert.equal(stashes(), older);
+});
+
+await test("takes only its own entry when a hook stashes too", TIMEOUT, async () => {
+  commitOnBranch("topic", { file: "topic" });
+  addHook("post-checkout", "git stash push --quiet --message=hook");
+
+  for (const filesInTheWay of ["discard", "merge"] as const) {
+    git(checkout, "switch", "--quiet", "main");
+    write(checkout, { file: "topic", unstaged: "mine" });
+
+    await service.checkout({ directory: checkout, branch: "topic", filesInTheWay });
+  }
+
+  assert.equal(git(checkout, "stash", "list", "--format=%gs"), "On topic: hook\nOn topic: hook");
 });
 
 await test("restores an older entry of the stash, but only once", TIMEOUT, async () => {

@@ -41,7 +41,8 @@ const CHANGE_KINDS = new Map<string, ChangeKind>([
 // `pull.rebase` makes even `--ff-only` refuse uncommitted changes, `merge.autoStash` can leave conflicts in them, and
 // `--squash` in `branch.<name>.mergeOptions` stages the new commits' changes without moving the branch.
 const PULL = ["pull", "--quiet", "--no-rebase", "--ff-only", "--no-autostash", "--no-squash"];
-const PUSH = ["-c", "push.autoSetupRemote=true", "push", "--quiet"];
+// `push.default=matching` pushes the other branches too, and leaves a new one out without an error.
+const PUSH = ["-c", "push.default=simple", "-c", "push.autoSetupRemote=true", "push", "--quiet"];
 // Without these flags, git replaces ignored files and can drop changes inside submodules, both without an error.
 const SWITCH = ["switch", "--quiet", "--no-overwrite-ignore", "--no-recurse-submodules"];
 // `apply.whitespace` can make `git stash push` fail after it has made its entry.
@@ -87,7 +88,10 @@ export class GitService {
     });
   }
 
-  /** Drops the unstaged changes for good, which deletes the files that `unstaged` has as `added`. */
+  /**
+   * Drops the unstaged changes for good, which deletes the files that `unstaged` has as `added`. A file that git
+   * ignores afterwards stays, such as one that only an edited `.gitignore` made visible.
+   */
   reject({ directory, paths }: PathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       const added = pathsOf((await this.readChanges(root)).unstaged, "added");
@@ -131,7 +135,7 @@ export class GitService {
     });
   }
 
-  /** Also publishes a branch that has no upstream. */
+  /** Pushes only the current branch, and publishes it when it has no upstream. */
   push({ directory }: DirectoryParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, ...PUSH);
@@ -179,18 +183,19 @@ export class GitService {
       }
       const push = ["push", "--quiet", "--all", `--message=In the way of ${branch}`];
       await this.git(root, "--literal-pathspecs", ...STASH, ...push, "--", ...result.inTheWay);
+      // Read before the switch, because a hook or another worktree can stash during it.
+      const [entry] = await this.readStash(root);
       await this.git(root, ...SWITCH, "--", branch);
-      const [entryAfter] = await this.readStash(root);
       // `git stash push` can succeed without making an entry, and the newest one is then the user's.
-      if (filesInTheWay === "stash" || entryAfter?.id === entryBefore?.id) {
+      if (filesInTheWay === "stash" || entry === undefined || entry.id === entryBefore?.id) {
         return { switched: true };
       }
       if (filesInTheWay === "discard") {
-        await this.git(root, "stash", "drop");
+        await this.git(root, "stash", "drop", await this.findEntry(root, entry.id));
         return { switched: true };
       }
       try {
-        await this.git(root, ...STASH, "pop");
+        await this.git(root, ...STASH, "pop", await this.findEntry(root, entry.id));
         return { switched: true };
       } catch (error) {
         if (error instanceof FailedOperation) {
@@ -256,6 +261,10 @@ export class GitService {
       // Git indents the files in the way with a tab, in every language.
       const inTheWay = lines.filter((line) => line.startsWith("\t")).map((line) => line.slice(1));
       if (inTheWay.length === 0 || Buffer.byteLength(message) >= GIT_MESSAGE_BYTES) {
+        throw error;
+      }
+      // A `post-checkout` hook that fails after the switch can print such lines too.
+      if ((await this.git(root, "branch", "--show-current")).trim() === branch) {
         throw error;
       }
       return { switched: false, inTheWay };

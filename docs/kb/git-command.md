@@ -43,7 +43,8 @@ Also tried with git 2.56.1, which leaves the files in the same state.
   branch has another commit of the submodule in which the edited files are the same. `--no-recurse-submodules` overrides
   the setting.
 - **It refuses during a merge, rebase or cherry-pick**, and exits with 128, as for an unknown branch.
-- **A failing `post-checkout` hook makes it exit with 1 after it has switched.**
+- **A failing `post-checkout` hook makes it exit with 1 after it has switched**, whatever the hook's own code. Files in
+  the way give 1 too, and the hook can print the same message, as when it runs `git submodule update`.
 
 ## Stashing
 
@@ -67,10 +68,13 @@ Also tried with git 2.56.1, which leaves the files in the same state.
   ended in spaces in the last commit. With `fix`, it removes those spaces, so the file stays changed.
 - **After a staged rename, `git stash pop` drops the target branch's changes to the file**, without a conflict, when the
   new file was left in place by `git stash push -- <old path>`. When both were stashed, they end up in the new file.
+- **`git stash pop` restores only the version on disk of a file that was edited again after it was staged**, and
+  deletes the entry with the staged version. `git switch --merge` does the same in git 2.56.1. `--index` restores both,
+  but fails when `git stash push -- <paths>` has left another staged file in place.
 - **`git stash pop` can't restore an untracked file over an existing one.** It restores the other changes, exits with an
   error, and keeps the entry.
 
-## Pulling
+## Pulling and pushing
 
 - **`pull.rebase=true` makes `git pull --ff-only` refuse any staged or unstaged change**, also in files that the pull
   doesn't touch. `--no-rebase` overrides it.
@@ -84,6 +88,8 @@ Also tried with git 2.56.1, which leaves the files in the same state.
 - **`Branch.upstream()` of the library is null once a fetch with `--prune` has noticed that the upstream was deleted**,
   as for a branch that was never published. Only the first still has `branch.<name>.merge` in the configuration, and
   `git push` creates its upstream again.
+- **With `push.default=matching`, `git push` updates every branch that the remote already has**, and succeeds without
+  publishing a new one, also with `push.autoSetupRemote=true`. A refspec in `remote.<name>.push` goes before both.
 
 ## Paths and output
 

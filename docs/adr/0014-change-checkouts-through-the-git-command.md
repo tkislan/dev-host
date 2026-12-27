@@ -22,10 +22,12 @@ git prints without interpreting it, with these exceptions:
 The library still finds the repository, says whether a branch is published, and reads the branch and commit that the
 host reports (0008).
 
-The actions work like this:
+The actions cover everyday work, not every state and setting that git has. For the rest, the user asks the agent in a
+session or opens a terminal. They work like this:
 
 - A commit takes only what is staged.
 - A pull refuses when both sides have commits.
+- Push and sync send only the current branch, whatever the user's `push.default` says.
 - A checkout is a plain `git switch`, which leaves uncommitted changes as they are. When the branch would overwrite some
   of the changed, new or ignored files, git changes nothing, and the host returns their names. The user then picks what
   happens to those files, and only to those:
@@ -64,6 +66,8 @@ The actions work like this:
 
 - The actions and the list of changes need `git` and `timeout` on the machine. macOS doesn't have `timeout`. Publishing
   a new branch needs git 2.37, for `push.autoSetupRemote`.
+- A branch whose upstream has another name can't be pushed, such as one made with `git switch -c topic origin/main`. Git
+  refuses that by default too.
 - A hook that needs more than 2 minutes can't finish from the app. A commit or push that waits for it can't either, but
   the commit exists when it was a `post-commit` hook, although the action failed.
 - When the names of the files in the way take more than about 4 KB, git cuts off its message, so the host can't know
@@ -80,8 +84,12 @@ The actions work like this:
   has replaced a tracked folder, for a staged submodule update, for an untracked repository, or while any file has been
   added with `git add -N`. The branch stays the old one, and nothing is lost, though other files in the way
   can be in the stash by then.
-- A stash entry also holds what was staged in other files, so restoring it on another branch brings that too. It
-  restores the files as unstaged.
+- A stash entry also holds what was staged in other files, so restoring it on another branch brings that too.
+- Stash and merge bring back the files as they were on disk, and can lose what was only staged:
+  - Changed files come back unstaged, and new ones staged if they were before. When a file was edited again after it
+    was staged, its staged version is lost, as with `git stash pop` in a terminal.
+  - Stash forgets a `git rm --cached`, and git tracks the file again. A file without another change isn't in the stash,
+    and is gone from disk when the branch doesn't have it. The branch that was left still has its content.
 - A checkout leaves submodules as they are, also with `submodule.recurse=true`. A submodule shows up as modified when
   the target branch has another commit of it.
 - A list of the changes that takes more than 16 MB fails.
@@ -89,6 +97,8 @@ The actions work like this:
   action.
 - A failing `post-checkout` hook fails a checkout that is already made. Files that should have been merged or discarded
   are then still in the stash.
+- Rejecting new files together with a change to `.gitignore` keeps those that the restored `.gitignore` ignores. When an
+  agent has deleted `.gitignore`, rejecting everything therefore doesn't delete `.env`.
 - A pull replaces an ignored file that a new commit tracks, as plain `git pull` does.
 - When the limit interrupts a switch, files of the target branch can stay behind, although the branch is the old one.
 - Linked worktrees share one stash, so the list also has the entries of the others. Another program that stashes in one

@@ -23,9 +23,10 @@ export interface CheckoutParams extends DirectoryParams {
   branch: string;
   /**
    * What to do with changed, new or ignored files that the branch would overwrite. Without it, they stop the checkout.
-   * - `stash`: puts them into the stash and leaves them there.
-   * - `merge`: combines them with the branch's versions. Fails before the switch when one is staged as deleted or
-   *   renamed.
+   * - `stash`: puts them into the stash and leaves them there. It doesn't keep a `git rm --cached`, and makes no entry
+   *   when they have no other change.
+   * - `merge`: combines them with the branch's versions, and drops a staged version that differs from the one on disk.
+   *   Fails before the switch when one is staged as deleted or renamed.
    * - `discard`: replaces them with the branch's versions. The changes are gone for good.
    *
    * When the call fails, the files can already be in the stash.
