@@ -1,8 +1,7 @@
 import { hostname } from "node:os";
 import { JsonLogger } from "./common/json-logger.ts";
 import { startServices } from "./common/start-services.ts";
-import { readConfig } from "./config/config.ts";
-import type { IConfig } from "./config/types.ts";
+import { readConfig, type IConfig } from "./config/config.ts";
 import { createContainer } from "./container.ts";
 
 const RETRY_DELAY_MS = 5_000;

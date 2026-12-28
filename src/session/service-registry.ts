@@ -1,6 +1,6 @@
 import { ContainerModule, type Container } from "inversify";
 import { IHostService } from "../common/types.ts";
-import { IConfig } from "../config/types.ts";
+import { IConfig } from "../config/config.ts";
 import { ISessionsHandler } from "../connection/types.ts";
 import { PiSession } from "./pi-session.ts";
 import { PiSessions } from "./pi-sessions.ts";

@@ -1,6 +1,6 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { IHostService } from "../common/types.ts";
-import type { IConfig } from "../config/types.ts";
+import type { IConfig } from "../config/config.ts";
 import { FailedOperation, type ISessionsHandler } from "../connection/types.ts";
 import type {
   SessionList,

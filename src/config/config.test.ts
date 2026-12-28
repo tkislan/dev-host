@@ -22,7 +22,8 @@ await test("uses the hostname only without a name, and accepts wss:// and a loca
     MISSION_CONTROL_API_KEY_FILE: keyFile,
   };
   const named = { ...local, DEV_HOST_NAME: "build-box" };
-  const blankName = { ...local, DEV_HOST_NAME: " " };
+  const blankName = { ...local, DEV_HOST_NAME: "" };
+  const localIpv6 = { ...local, MISSION_CONTROL_URL: "ws://[::1]:3000" };
   const remote = { ...local, MISSION_CONTROL_URL: "wss://app.example" };
 
   assert.equal(readConfig(local, "machine-1").host.name, "machine-1");
@@ -30,6 +31,7 @@ await test("uses the hostname only without a name, and accepts wss:// and a loca
   assert.throws(() => readConfig(blankName, "machine-1"), /DEV_HOST_NAME/);
 
   assert.equal(readConfig(local, "machine-1").missionControl.url.href, "ws://localhost:3000/");
+  assert.equal(readConfig(localIpv6, "machine-1").missionControl.url.href, "ws://[::1]:3000/");
   assert.equal(readConfig(remote, "machine-1").missionControl.url.href, "wss://app.example/");
 });
 
@@ -80,10 +82,11 @@ await test("logs from the level info unless another one is set, and refuses an u
     readConfig({ ...unset, DEV_HOST_LOG_LEVEL: "warn" }, "machine-1").host.logLevel,
     "warn",
   );
-  assert.throws(
-    () => readConfig({ ...unset, DEV_HOST_LOG_LEVEL: "verbose" }, "machine-1"),
-    /DEV_HOST_LOG_LEVEL must be one of debug, info, warn, error/,
-  );
+  for (const level of ["verbose", ""]) {
+    assert.throws(() => readConfig({ ...unset, DEV_HOST_LOG_LEVEL: level }, "machine-1"), {
+      message: "DEV_HOST_LOG_LEVEL must be one of debug, info, warn, error",
+    });
+  }
 });
 
 await test("removes whitespace around the key, and never quotes a key it refuses, even as the file's path", () => {
@@ -105,5 +108,20 @@ await test("removes whitespace around the key, and never quotes a key it refuses
         return true;
       },
     );
+  }
+});
+
+await test("refuses a key file that is empty or holds more than a key", () => {
+  const environment = {
+    MISSION_CONTROL_URL: "wss://app.example",
+    MISSION_CONTROL_API_KEY_FILE: keyFile,
+  };
+
+  for (const contents of ["\n", "key 1"]) {
+    writeFileSync(keyFile, contents);
+    assert.throws(() => readConfig(environment, "machine-1"), {
+      message:
+        "MISSION_CONTROL_API_KEY_FILE must name a file that holds only the key, in printable ASCII without spaces",
+    });
   }
 });

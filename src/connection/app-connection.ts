@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService, ILogger } from "../common/types.ts";
-import type { IConfig } from "../config/types.ts";
+import type { IConfig } from "../config/config.ts";
 import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";

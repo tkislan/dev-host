@@ -7,6 +7,10 @@ interface Limits {
   max?: number;
 }
 
+type PerSetting<Config, Text> = {
+  [Section in keyof Config]: Record<keyof Config[Section], Text>;
+};
+
 export function nonEmptyString() {
   return Type.Refine(
     Type.String(),
@@ -44,18 +48,22 @@ export function url() {
   return Type.Decode(type, (value) => new URL(value));
 }
 
-/** Throws an error that names one missing or invalid variable, and never quotes its value. */
-export function decodeEnvironment<Schema extends TObject>(
+/**
+ * Turns the text of each setting into its type in `schema`. Throws an error that names one missing or invalid setting as
+ * `names` does, and never quotes its value.
+ */
+export function decodeSettings<Schema extends TObject<Record<string, TObject>>>(
   schema: Schema,
-  environment: NodeJS.ProcessEnv,
+  settings: PerSetting<StaticDecode<Schema>, string | undefined>,
+  names: PerSetting<StaticDecode<Schema>, string>,
 ): StaticDecode<Schema> {
-  // Given `process.env` itself, `Value.Decode` deletes every variable from it that the schema doesn't name.
-  const copy = { ...environment };
-  const [error] = Value.Errors(schema, copy);
+  const [error] = Value.Errors(schema, settings);
   if (error !== undefined) {
-    throw new Error(describeError(error));
+    const name = String(Value.Pointer.Get(names, error.instancePath));
+    const isMissing = Value.Pointer.Get(settings, error.instancePath) === undefined;
+    throw new Error(`${name} ${isMissing ? "must be set" : describeError(error)}`);
   }
-  return Value.Decode(schema, copy);
+  return Value.Decode(schema, settings);
 }
 
 function numeric({ min = -Infinity, max = Infinity }: Limits) {
@@ -77,13 +85,7 @@ function numeric({ min = -Infinity, max = Infinity }: Limits) {
 }
 
 function describeError(error: TLocalizedValidationError): string {
-  const variable = error.instancePath.slice(1);
-  switch (error.keyword) {
-    case "required":
-      return `${error.params.requiredProperties[0]} must be set`;
-    case "enum":
-      return `${variable} must be one of ${error.params.allowedValues.join(", ")}`;
-    default:
-      return `${variable} ${error.message}`;
-  }
+  return error.keyword === "enum"
+    ? `must be one of ${error.params.allowedValues.join(", ")}`
+    : error.message;
 }

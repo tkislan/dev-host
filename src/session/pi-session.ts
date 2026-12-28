@@ -10,7 +10,7 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import type { IConfig } from "../config/types.ts";
+import type { IConfig } from "../config/config.ts";
 import type { ISession, ISessionOptions, SessionState } from "./types.ts";
 
 export class PiSession implements ISession {

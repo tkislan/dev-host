@@ -1,7 +1,7 @@
 import { Container } from "inversify";
 import { ILogger } from "../common/types.ts";
 import { fakeConfig } from "../config/fake-config.ts";
-import { IConfig } from "../config/types.ts";
+import { IConfig } from "../config/config.ts";
 import { connectionModule } from "./service-registry.ts";
 import { IConnectionOptions, IFilesHandler, ISessionsHandler } from "./types.ts";
 

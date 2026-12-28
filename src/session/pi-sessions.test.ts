@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fakeConfig, type ConfigOverrides } from "../config/fake-config.ts";
-import { IConfig } from "../config/types.ts";
+import { IConfig } from "../config/config.ts";
 import { createPiEnvironment } from "./pi-agent-directory.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { sessionModules } from "./service-registry.ts";

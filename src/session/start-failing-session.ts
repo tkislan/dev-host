@@ -1,6 +1,6 @@
 import { Container } from "inversify";
 import { fakeConfig } from "../config/fake-config.ts";
-import { IConfig } from "../config/types.ts";
+import { IConfig } from "../config/config.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { sessionModules } from "./service-registry.ts";
 import { SessionFactory } from "./session-factory.ts";
