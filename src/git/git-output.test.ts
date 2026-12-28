@@ -4,7 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import type { GitBranchList, GitFileChange } from "../protocol/host-response.schema.d.ts";
 import {
+  BRANCH_LIST,
+  parseBranches,
   parseFilesInTheWay,
   parseStashList,
   parseStatus,
@@ -13,7 +16,6 @@ import {
   STATUS,
 } from "./git-output.ts";
 import { commit, git, GIT_ENVIRONMENT, write } from "./run-git.ts";
-import type { FileChange } from "./types.ts";
 
 const ODD_NAMES = [
   " leading",
@@ -48,6 +50,30 @@ const ODD_NAMES = [
   "😀",
   "x".repeat(255),
   "folder with space / inner",
+];
+
+const BRANCH_NAMES = [
+  "feature/deep/name",
+  "feature/HEAD",
+  "heads/main",
+  "origin/main",
+  "refs/heads/main",
+  "refs/remotes/origin/main",
+  "-dash",
+  "@",
+  '"quoted"',
+  "it's",
+  "$HOME",
+  "#comment",
+  "%(HEAD)",
+  "a|b",
+  "no\u00a0break",
+  "line\u2028separator",
+  "ünï",
+  "e\u0301",
+  "日本語",
+  "😀",
+  "x".repeat(200),
 ];
 
 let root: string;
@@ -577,6 +603,134 @@ await test("parseStashList reads the same with the user's settings for colors an
   ]);
 });
 
+const BRANCHES: { title: string; arrange: () => void; expected: GitBranchList }[] = [
+  {
+    title: "a branch that only a remote has, without the remote's name",
+    arrange: () => addRemote("origin", "topic"),
+    expected: { current: "main", local: ["main"], remote: ["topic"] },
+  },
+  {
+    title: "a branch that a remote has too, only as a local one",
+    arrange: () => {
+      addRemote("origin", "topic");
+      git(checkout, "branch", "topic");
+    },
+    expected: { current: "main", local: ["main", "topic"], remote: [] },
+  },
+  {
+    title: "a branch that two remotes have once",
+    arrange: () => {
+      addRemote("origin", "topic");
+      addRemote("upstream", "topic");
+    },
+    expected: { current: "main", local: ["main"], remote: ["topic"] },
+  },
+  {
+    title: "branches that share their names with tags",
+    arrange: () => {
+      addRemote("origin", "topic");
+      git(checkout, "tag", "main");
+      git(checkout, "tag", "origin/topic");
+    },
+    expected: { current: "main", local: ["main"], remote: ["topic"] },
+  },
+  {
+    title: "no current branch for a detached HEAD",
+    arrange: () => git(checkout, "switch", "--quiet", "--detach"),
+    expected: { local: ["main"], remote: [] },
+  },
+  {
+    title: "no current branch when that one has no commit yet",
+    arrange: () => git(checkout, "switch", "--quiet", "--orphan", "fresh"),
+    expected: { local: ["main"], remote: [] },
+  },
+  {
+    title: "nothing before a repository's first commit",
+    arrange: () => git(checkout, "update-ref", "-d", "HEAD"),
+    expected: { local: [], remote: [] },
+  },
+];
+
+for (const { title, arrange, expected } of BRANCHES) {
+  await test(`parseBranches lists ${title}`, () => {
+    arrange();
+
+    assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), expected);
+  });
+}
+
+await test("parseBranches leaves out a remote's HEAD", () => {
+  addRemote("origin", "topic");
+  git(checkout, "remote", "set-head", "origin", "topic");
+
+  const { stdout } = run(BRANCH_LIST);
+
+  assert.match(stdout, /^ {2}refs\/remotes\/origin\/HEAD$/m);
+  assert.deepEqual(parseBranches(stdout), { current: "main", local: ["main"], remote: ["topic"] });
+});
+
+await test("parseBranches keeps slashes and odd characters in names", () => {
+  git(checkout, "switch", "--quiet", "--create", "current/ünï");
+  for (const name of BRANCH_NAMES) {
+    git(checkout, "update-ref", `refs/heads/${name}`, "HEAD");
+    git(checkout, "update-ref", `refs/remotes/origin/remote/${name}`, "HEAD");
+  }
+
+  const { current, local, remote } = parseBranches(run(BRANCH_LIST).stdout);
+
+  assert.equal(current, "current/ünï");
+  assert.deepEqual(local.toSorted(), [...BRANCH_NAMES, "current/ünï", "main"].toSorted());
+  assert.deepEqual(remote.toSorted(), BRANCH_NAMES.map((name) => `remote/${name}`).toSorted());
+});
+
+await test("parseBranches takes the current branch from the worktree that git runs in", () => {
+  const worktree = join(root, "worktree");
+  git(checkout, "worktree", "add", "--quiet", "-b", "topic", worktree);
+
+  const local = ["main", "topic"];
+  assert.deepEqual(parseBranches(run(["-C", worktree, ...BRANCH_LIST]).stdout), {
+    current: "topic",
+    local,
+    remote: [],
+  });
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), { current: "main", local, remote: [] });
+});
+
+await test("parseBranches lists the branch with the latest commit first", () => {
+  const branches = ["heads/a", "heads/b", "heads/c", "remotes/origin/d", "remotes/origin/e"];
+  const commits = branches.map(
+    (name, index) =>
+      `commit refs/${name}\ncommitter Test <test@example.invalid> ${index + 1} +0000\ndata 0\n`,
+  );
+  run(["fast-import", "--quiet"], commits.join(""));
+
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), {
+    current: "main",
+    local: ["main", "c", "b", "a"],
+    remote: ["e", "d"],
+  });
+});
+
+await test("parseBranches reads the same with the user's settings for colors, columns and the order", () => {
+  addRemote("origin", "topic");
+  git(checkout, "branch", "other");
+  for (const [name, value] of [
+    ["branch.sort", "-refname"],
+    ["color.branch", "always"],
+    ["color.ui", "always"],
+    ["column.branch", "always"],
+    ["column.ui", "always"],
+  ] as const) {
+    git(checkout, "config", name, value);
+  }
+
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), {
+    current: "main",
+    local: ["main", "other"],
+    remote: ["topic"],
+  });
+});
+
 const CHANGED =
   "error: Your local changes to the following files would be overwritten by checkout:";
 const UNTRACKED =
@@ -812,7 +966,7 @@ function summary({ staged, unstaged, conflicted }: ReturnType<typeof parseStatus
   unstaged: string[];
   conflicted: string[];
 } {
-  const describe = ({ change, path }: FileChange) => `${change} ${path}`;
+  const describe = ({ change, path }: GitFileChange) => `${change} ${path}`;
   return { staged: staged.map(describe), unstaged: unstaged.map(describe), conflicted };
 }
 
@@ -847,6 +1001,14 @@ function commitOnBranch(branch: string, files: Record<string, string>): void {
   git(checkout, "switch", "--quiet", "--create", branch);
   commit(checkout, files);
   git(checkout, "switch", "--quiet", "-");
+}
+
+function addRemote(name: string, branch: string): void {
+  const remote = join(root, name);
+  git(root, "clone", "--quiet", checkout, remote);
+  git(remote, "branch", branch);
+  git(checkout, "remote", "add", name, remote);
+  git(checkout, "fetch", "--quiet", name);
 }
 
 function conflict(...names: string[]): void {

@@ -2,6 +2,7 @@ import { JsonLogger } from "../common/json-logger.ts";
 import { startServices } from "../common/start-services.ts";
 import { createConnectionContainer } from "./connection-test-container.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
+import { fakeGitHandler } from "./fake-git-handler.ts";
 import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
 
 const container = createConnectionContainer(
@@ -14,5 +15,6 @@ const container = createConnectionContainer(
     },
   }),
   fakeSessionsHandler(),
+  fakeGitHandler(),
 );
 startServices(container);

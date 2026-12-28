@@ -117,6 +117,9 @@ Also tried with git 2.56.1, which leaves the files in the same state.
 
 - **The `timeout` of `execFile` stops only git.** A `pre-commit` hook went on and staged a file after the commit had
   failed. The `git merge` that a pull had started went on too, and moved the branch.
+- **The `signal` option of `execFile` doesn't wait for hooks.** It reports the end at once and closes git's output. A hook
+  that restores the user's unstaged changes after an interrupt then died before it had. After `child.kill("SIGINT")`
+  without that option, the callback came when the hook had finished. Tried on Node 26.15.1 with git 2.43.0.
 - **`timeout --signal=INT` interrupts git and what it started**, and exits with 124. A hook that ignores the interrupt
   goes on, and `execFile` waits for it. `--kill-after` doesn't help, because `timeout` ends together with git.
 - **`execFile` keeps waiting after git has ended while a background process of a hook holds git's output.** Its own

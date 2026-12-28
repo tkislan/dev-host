@@ -20,7 +20,17 @@ export type HostResponse =
       /**
        * To be read as the type that belongs to the call's method.
        */
-      result: DirectoryListing | ReadFileResult | StartedSession | SessionList | SessionTranscript | null;
+      result:
+        | DirectoryListing
+        | ReadFileResult
+        | StartedSession
+        | SessionList
+        | SessionTranscript
+        | GitChanges
+        | GitBranchList
+        | GitCheckoutResult
+        | GitStashList
+        | null;
     };
 /**
  * The `data` of a failed operation's error.
@@ -76,6 +86,26 @@ export type AssistantContent =
       id: string;
       name: string;
       type: "toolCall";
+    };
+export type GitChangeKind = "added" | "modified" | "deleted";
+/**
+ * The `result` of a `gitCheckout` call. A `blocked` checkout has changed nothing.
+ */
+export type GitCheckoutResult =
+  | {
+      /**
+       * Why `merge` failed after the switch, such as a conflict or a file that git didn't track. The
+       * stash keeps a copy.
+       */
+      mergeError?: string;
+      outcome: "switched";
+    }
+  | {
+      /**
+       * Relative to the checkout's root. A folder stands for everything in it.
+       */
+      inTheWay: string[];
+      outcome: "blocked";
     };
 
 /**
@@ -162,4 +192,53 @@ export interface SessionTranscript {
    * Whether the host itself is running the session.
    */
   running: boolean;
+}
+/**
+ * The uncommitted changes of a git checkout.
+ *
+ * A file with staged and unstaged changes is in `staged` and `unstaged`. One in conflict is only in
+ * `conflicted`.
+ */
+export interface GitChanges {
+  conflicted: string[];
+  /**
+   * The checkout's folder, with a slash at its end. All paths are relative to it.
+   */
+  root: string;
+  staged: GitFileChange[];
+  unstaged: GitFileChange[];
+}
+export interface GitFileChange {
+  change: GitChangeKind;
+  /**
+   * Relative to the checkout's root.
+   */
+  path: string;
+}
+/**
+ * The names of a repository's branches, the latest commit first.
+ */
+export interface GitBranchList {
+  /**
+   * Missing when no branch is checked out, or it has no commit yet.
+   */
+  current?: string;
+  local: string[];
+  /**
+   * Those that git knows only from a remote, without the remote's name: `topic` for `origin/topic`.
+   */
+  remote: string[];
+}
+/**
+ * The entries of git's stash, the newest first.
+ */
+export interface GitStashList {
+  entries: GitStashEntry[];
+}
+export interface GitStashEntry {
+  /**
+   * As `git stash list` shows it, such as `On main: In the way of topic`.
+   */
+  description: string;
+  id: string;
 }

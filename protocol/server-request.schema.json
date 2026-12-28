@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ServerRequest",
-  "description": "A JSON-RPC 2.0 call from the server to a host.\n\nA relative path in `params` starts at the folder the host was started in.",
+  "description": "A JSON-RPC 2.0 call from the server to a host.\n\nA relative path in `params` starts at the folder the host was started in. The `paths` of a git call\nstart at the checkout's root instead.",
   "oneOf": [
     {
       "description": "Answered with a `DirectoryListing`.",
@@ -268,9 +268,499 @@
         "id",
         "params"
       ]
+    },
+    {
+      "description": "Answered with a `GitChanges`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitListChanges"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with a `GitBranchList`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitListBranches"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitStage"
+        },
+        "params": {
+          "$ref": "#/$defs/GitPathsParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitUnstage"
+        },
+        "params": {
+          "$ref": "#/$defs/GitPathsParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitReject"
+        },
+        "params": {
+          "$ref": "#/$defs/GitPathsParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitCommit"
+        },
+        "params": {
+          "$ref": "#/$defs/GitCommitParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitPull"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitPush"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitSync"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with a `GitCheckoutResult`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitCheckout"
+        },
+        "params": {
+          "$ref": "#/$defs/GitCheckoutParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with a `GitStashList`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitListStash"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitDropStash"
+        },
+        "params": {
+          "$ref": "#/$defs/GitStashParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
+      "description": "Answered with `null`.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "gitRestoreStash"
+        },
+        "params": {
+          "$ref": "#/$defs/GitStashParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
     }
   ],
   "$defs": {
+    "GitCheckoutParams": {
+      "description": "The branch to switch to, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "A local branch, or one that git knows from a remote, without the remote's name.",
+          "type": "string"
+        },
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "filesInTheWay": {
+          "description": "What to do with changed, new or ignored files that the branch would overwrite. Without it, they\nstop the checkout.\n- `stash`: puts them into the stash and leaves them there. It doesn't keep a `git rm --cached`, and\n  makes no entry when they have no other change.\n- `merge`: combines them with the branch's versions, and drops a staged version that differs from\n  the one on disk. Fails before the switch when one is staged as deleted or renamed.\n- `discard`: replaces them with the branch's versions. The changes are gone for good.\n\nWhen the call fails, the files can already be in the stash.",
+          "$ref": "#/$defs/GitFilesInTheWay"
+        }
+      },
+      "required": [
+        "directory",
+        "branch"
+      ]
+    },
+    "GitCommitParams": {
+      "description": "The message of a new commit, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "message"
+      ]
+    },
+    "GitDirectoryParams": {
+      "description": "Names a git checkout, in a call's `params` or a REST request's query or body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory"
+      ]
+    },
+    "GitFilesInTheWay": {
+      "type": "string",
+      "enum": [
+        "stash",
+        "merge",
+        "discard"
+      ]
+    },
+    "GitPathsParams": {
+      "description": "Names files of a git checkout, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Relative to the checkout's root. Never empty: without paths, some git commands apply to every file.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "directory",
+        "paths"
+      ]
+    },
+    "GitStashParams": {
+      "description": "Names an entry of git's stash, in a call's `params` or a REST request's query or body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The `id` of a `GitStashEntry`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "id"
+      ]
+    },
     "PathParams": {
       "description": "Names a file or directory, in a call's `params` or a REST request's query.",
       "type": "object",

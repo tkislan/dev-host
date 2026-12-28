@@ -9,6 +9,7 @@ import type {
   IAppConnection,
   IConnectionOptions,
   IFilesHandler,
+  IGitHandler,
   ISessionsHandler,
 } from "./types.ts";
 
@@ -25,6 +26,7 @@ export class AppConnection implements IAppConnection, IHostService {
   private readonly logger: ILogger;
   private readonly files: IFilesHandler;
   private readonly sessions: ISessionsHandler;
+  private readonly git: IGitHandler;
   private readonly stop = new AbortController();
   private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
@@ -36,12 +38,14 @@ export class AppConnection implements IAppConnection, IHostService {
     logger: ILogger,
     files: IFilesHandler,
     sessions: ISessionsHandler,
+    git: IGitHandler,
   ) {
     this.config = config;
     this.options = options;
     this.logger = logger;
     this.files = files;
     this.sessions = sessions;
+    this.git = git;
   }
 
   activate(): void {
@@ -77,7 +81,7 @@ export class AppConnection implements IAppConnection, IHostService {
         onRegistered: () => {
           this.registeredSocket = socket;
           socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.files, this.sessions, data)),
+            this.track(answerCall(socket, this.files, this.sessions, this.git, data)),
           );
           this.events.emit("registered");
         },

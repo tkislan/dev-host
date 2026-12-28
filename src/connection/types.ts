@@ -3,12 +3,21 @@ import type { HostNotification } from "../protocol/host-notification.schema.d.ts
 import type {
   DirectoryListing,
   FailureReason,
+  GitBranchList,
+  GitChanges,
+  GitCheckoutResult,
+  GitStashList,
   ReadFileResult,
   SessionList,
   SessionTranscript,
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
 import type {
+  GitCheckoutParams,
+  GitCommitParams,
+  GitDirectoryParams,
+  GitPathsParams,
+  GitStashParams,
   PathParams,
   RecursiveParams,
   SessionParams,
@@ -53,6 +62,24 @@ export interface ISessionsHandler {
   readSession(params: SessionParams): Promise<SessionTranscript>;
 }
 export const ISessionsHandler = Symbol("ISessionsHandler");
+
+/** Its functions fail as those of `IFilesHandler` do. */
+export interface IGitHandler {
+  listChanges(params: GitDirectoryParams): Promise<GitChanges>;
+  listBranches(params: GitDirectoryParams): Promise<GitBranchList>;
+  stage(params: GitPathsParams): Promise<null>;
+  unstage(params: GitPathsParams): Promise<null>;
+  reject(params: GitPathsParams): Promise<null>;
+  commit(params: GitCommitParams): Promise<null>;
+  pull(params: GitDirectoryParams): Promise<null>;
+  push(params: GitDirectoryParams): Promise<null>;
+  sync(params: GitDirectoryParams): Promise<null>;
+  checkout(params: GitCheckoutParams): Promise<GitCheckoutResult>;
+  listStash(params: GitDirectoryParams): Promise<GitStashList>;
+  dropStash(params: GitStashParams): Promise<null>;
+  restoreStash(params: GitStashParams): Promise<null>;
+}
+export const IGitHandler = Symbol("IGitHandler");
 
 export interface IAppConnection {
   /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */
