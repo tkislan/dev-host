@@ -12,6 +12,6 @@ export function fakeConfig(overrides: ConfigOverrides = {}): IConfig {
       ...overrides.missionControl,
     },
     host: { name: "build-box", logLevel: "info", ...overrides.host },
-    pi: { ...overrides.pi },
+    pi: { sessionDirectory: undefined, ...overrides.pi },
   };
 }

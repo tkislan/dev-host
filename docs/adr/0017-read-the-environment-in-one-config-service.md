@@ -11,16 +11,18 @@ added another check of its own.
 
 ## Decision
 
-`src/config/config.ts` has one TypeBox schema, which describes the config as the services use it: `missionControl.url`,
-`host.logLevel` and so on. The type `IConfig` comes from that schema.
+`readConfig` in `src/config/config.ts` returns one object, in the shape that the services use: `missionControl.url`,
+`host.logLevel` and so on. Each setting in it is a call that names its variable, such as
+`parseStringEnv("DEV_HOST_NAME", { default: hostname() })`. The type `IConfig` is inferred from that object.
 
-- `readConfig` passes the environment variables into the schema, once, when the host starts. It runs before any service
-  is created, because the logger needs its level. A missing or invalid setting ends the host. The error names the
-  variable of one of them, because that is what the user has set, and never quotes its value.
-- `setting-types.ts` has functions for types of settings, such as `url()` and `integer({ min: 1 })`, and the texts of
-  their errors. A setting with a fixed list of values uses TypeBox's own `Type.Enum`.
+- `src/config/parse-env.ts` has a function for each type of value: `parseStringEnv`, `parseBooleanEnv`,
+  `parseNumberEnv`, `parseIntegerEnv` and `parseEnumEnv`. TypeBox checks all of them but strings, which only must not be
+  blank. A variable without a `default` is required, and `{ default: undefined }` makes it optional.
+- The app's address and the API key have rules of their own, so each has a function in `config.ts`, without TypeBox.
+- The host reads the config once, when it starts, before any service is created, because the logger needs its level. The
+  first missing or invalid variable ends the host. The error names the variable and never quotes its value.
 - The config is bound under `IConfig`. A service that needs a setting takes the whole `IConfig` in its constructor. In
-  tests, `fakeConfig` gives every required setting a default, and each can be overridden.
+  tests, `fakeConfig` gives every setting a value, and each can be overridden.
 - A variable that is set but blank is an error, also `PI_CODING_AGENT_SESSION_DIR`, which Pi's CLI ignores when empty.
 
 Values that don't come from the environment, such as timeouts and the machine's hostname, stay in the options that
@@ -29,9 +31,8 @@ second reading could disagree.
 
 ## Alternatives
 
-- **A schema of the environment variables**, whose result is then mapped to the config. The config needs a second
-  definition, and TypeBox gets `process.env`, which it empties ([how](../kb/typebox.md)). A copy avoids that, but it is
-  case-sensitive on Windows too, where [`process.env` isn't](https://nodejs.org/api/process.html#processenv).
+- **One TypeBox schema for the whole config or for all variables.** Every setting is then written down two or three
+  times: in the schema, where its variable is read, and where the error gets the variable's name.
 - **[Zod](https://zod.dev) 4.6.7.** Its messages need less code. But it is one more dependency, and TypeBox, which
   already checks the app's messages, does the same with a few lines.
 - **Passing each service only the settings it uses.** Constructors would say what they need, but every setting that is
