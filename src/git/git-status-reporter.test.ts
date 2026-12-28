@@ -1,6 +1,5 @@
 import { Repository, Signature } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,22 +8,12 @@ import { afterEach, beforeEach, mock, test, type Mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IAppConnection } from "../connection/types.ts";
 import { GitStatusReporter } from "./git-status-reporter.ts";
+import { git, IDENTITY } from "./run-git.ts";
 import type { GitStatus } from "../protocol/host-notification.schema.d.ts";
 import { fakeLogger } from "../common/fake-logger.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const WAIT_LIMIT_MS = 5_000;
-const IDENTITY = { name: "Test", email: "test@example.invalid" };
-// An inherited GIT_DIR would point git at another repository.
-const GIT_ENVIRONMENT = {
-  PATH: process.env.PATH,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: IDENTITY.name,
-  GIT_AUTHOR_EMAIL: IDENTITY.email,
-  GIT_COMMITTER_NAME: IDENTITY.name,
-  GIT_COMMITTER_EMAIL: IDENTITY.email,
-};
 
 let root: string;
 let checkout: string;
@@ -174,14 +163,6 @@ await test(
 
 function countActive(resource: string): number {
   return process.getActiveResourcesInfo().filter((active) => active === resource).length;
-}
-
-function git(directory: string, ...args: string[]): string {
-  return execFileSync("git", args, {
-    cwd: directory,
-    env: GIT_ENVIRONMENT,
-    encoding: "utf8",
-  }).trim();
 }
 
 function commit(directory: string): void {
