@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService, ILogger } from "../common/types.ts";
-import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
+import type { IConfig } from "../config/config.ts";
+import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
 import { parseServerNotification } from "./incoming.ts";
 import type {
@@ -19,6 +20,7 @@ const CLOSE_TIMEOUT_MS = 2_000;
  */
 export class AppConnection implements IAppConnection, IHostService {
   readonly events = new EventEmitter<{ registered: [] }>();
+  private readonly config: IConfig;
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
   private readonly files: IFilesHandler;
@@ -29,11 +31,13 @@ export class AppConnection implements IAppConnection, IHostService {
   private stopped: Promise<void> | undefined;
 
   constructor(
+    config: IConfig,
     options: IConnectionOptions,
     logger: ILogger,
     files: IFilesHandler,
     sessions: ISessionsHandler,
   ) {
+    this.config = config;
     this.options = options;
     this.logger = logger;
     this.files = files;
@@ -57,14 +61,17 @@ export class AppConnection implements IAppConnection, IHostService {
   }
 
   private async keepConnected(): Promise<void> {
-    const { url, apiKey, retryDelayMs } = this.options;
+    const { url, apiKey } = this.config.missionControl;
+    const { hostname, registrationTimeoutMs, retryDelayMs } = this.options;
+    const registration = { name: this.config.host.name, hostname };
     const { signal } = this.stop;
     while (!signal.aborted) {
       const socket = new WebSocket(new URL("/api/hosts/connect", url), {
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       const endReason = await registerAndWaitForEnd(socket, {
-        ...this.options,
+        registration,
+        registrationTimeoutMs,
         logger: this.logger,
         signal,
         onRegistered: () => {
@@ -97,7 +104,9 @@ export class AppConnection implements IAppConnection, IHostService {
 
 async function registerAndWaitForEnd(
   socket: WebSocket,
-  options: Pick<IConnectionOptions, "registration" | "registrationTimeoutMs"> & {
+  options: {
+    registration: Registration;
+    registrationTimeoutMs: number;
     logger: ILogger;
     signal: AbortSignal;
     onRegistered: () => void;
