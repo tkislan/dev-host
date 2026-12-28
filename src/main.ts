@@ -11,9 +11,10 @@ const REGISTRATION_TIMEOUT_MS = 10_000;
 // Without an `error` listener, writing a log line to a closed pipe or terminal ends the host.
 process.stdout.on("error", () => {});
 
+const machine = hostname();
 let config: IConfig;
 try {
-  config = readConfig();
+  config = readConfig(process.env, machine);
 } catch (error) {
   new JsonLogger("error", process.stdout).error(
     error instanceof Error ? error.message : String(error),
@@ -31,7 +32,7 @@ const container = createContainer({
   logger: new JsonLogger(config.host.logLevel, process.stdout),
   gitStatus: { directory: process.cwd() },
   connection: {
-    hostname: hostname(),
+    hostname: machine,
     registrationTimeoutMs: REGISTRATION_TIMEOUT_MS,
     retryDelayMs: RETRY_DELAY_MS,
   },

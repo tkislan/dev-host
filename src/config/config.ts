@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { hostname } from "node:os";
 import { LOG_LEVELS } from "../common/json-logger.ts";
 import { parseEnumEnv, parseStringEnv } from "./parse-env.ts";
 
@@ -10,24 +9,26 @@ export type IConfig = ReturnType<typeof readConfig>;
 export const IConfig = Symbol("IConfig");
 
 /** Throws an error that names the variable when a required one is missing, or any is blank or invalid. */
-export function readConfig() {
+export function readConfig(environment: NodeJS.ProcessEnv, hostname: string) {
   return {
     missionControl: {
-      url: parseAppUrlEnv("MISSION_CONTROL_URL"),
-      apiKey: parseApiKeyEnv("MISSION_CONTROL_API_KEY_FILE"),
+      url: parseAppUrlEnv(environment, "MISSION_CONTROL_URL"),
+      apiKey: parseApiKeyEnv(environment, "MISSION_CONTROL_API_KEY_FILE"),
     },
     host: {
-      name: parseStringEnv("DEV_HOST_NAME", { default: hostname() }),
-      logLevel: parseEnumEnv("DEV_HOST_LOG_LEVEL", LOG_LEVELS, { default: "info" }),
+      name: parseStringEnv(environment, "DEV_HOST_NAME", { default: hostname }),
+      logLevel: parseEnumEnv(environment, "DEV_HOST_LOG_LEVEL", LOG_LEVELS, { default: "info" }),
     },
     pi: {
-      sessionDirectory: parseStringEnv("PI_CODING_AGENT_SESSION_DIR", { default: undefined }),
+      sessionDirectory: parseStringEnv(environment, "PI_CODING_AGENT_SESSION_DIR", {
+        default: undefined,
+      }),
     },
   } as const;
 }
 
-function parseAppUrlEnv(name: string): URL {
-  const url = URL.parse(parseStringEnv(name));
+function parseAppUrlEnv(environment: NodeJS.ProcessEnv, name: string): URL {
+  const url = URL.parse(parseStringEnv(environment, name));
   const isLocal = url?.protocol === "ws:" && LOCAL_HOSTNAMES.includes(url.hostname);
   if (url === null || (url.protocol !== "wss:" && !isLocal)) {
     throw new Error(
@@ -40,8 +41,8 @@ function parseAppUrlEnv(name: string): URL {
   return url;
 }
 
-function parseApiKeyEnv(name: string): string {
-  const path = parseStringEnv(name);
+function parseApiKeyEnv(environment: NodeJS.ProcessEnv, name: string): string {
+  const path = parseStringEnv(environment, name);
   let contents: string;
   try {
     contents = readFileSync(path, "utf8");

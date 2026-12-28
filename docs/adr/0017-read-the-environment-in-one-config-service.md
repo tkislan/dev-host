@@ -11,16 +11,17 @@ added another check of its own.
 
 ## Decision
 
-`readConfig` in `src/config/config.ts` returns one object, in the shape that the services use: `missionControl.url`,
-`host.logLevel` and so on. Each setting in it is a call that names its variable, such as
-`parseStringEnv("DEV_HOST_NAME", { default: hostname() })`. The type `IConfig` is inferred from that object.
+`readConfig` in `src/config/config.ts` takes the environment and returns one object, in the shape that the services use:
+`missionControl.url`, `host.logLevel` and so on. Each setting in it is a call that names its variable, such as
+`parseStringEnv(environment, "DEV_HOST_NAME", { default: hostname })`. The type `IConfig` is inferred from that object.
 
 - `src/config/parse-env.ts` has a function for each type of value: `parseStringEnv`, `parseBooleanEnv`,
   `parseNumberEnv`, `parseIntegerEnv` and `parseEnumEnv`. TypeBox checks all of them but strings, which only must not be
   blank. A variable without a `default` is required, and `{ default: undefined }` makes it optional.
 - The app's address and the API key have rules of their own, so each has a function in `config.ts`, without TypeBox.
-- The host reads the config once, when it starts, before any service is created, because the logger needs its level. The
-  first missing or invalid variable ends the host. The error names the variable and never quotes its value.
+- Apart from tests, only `src/main.ts` uses `process.env`. It passes it to `readConfig` once, before any service is
+  created, because the logger needs its level. The first missing or invalid variable ends the host. The error names the
+  variable and never quotes its value.
 - The config is bound under `IConfig`. A service that needs a setting takes the whole `IConfig` in its constructor. In
   tests, `fakeConfig` gives every setting a value, and each can be overridden.
 - A variable that is set but blank is an error, also `PI_CODING_AGENT_SESSION_DIR`, which Pi's CLI ignores when empty.

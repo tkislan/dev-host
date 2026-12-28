@@ -9,74 +9,46 @@ import {
 } from "./parse-env.ts";
 
 await test("parses each type of value", () => {
-  const cases = [
-    { parse: () => parseStringEnv("APP_VALUE"), text: " text ", value: " text " },
-    { parse: () => parseBooleanEnv("APP_VALUE"), text: "true", value: true },
-    { parse: () => parseBooleanEnv("APP_VALUE"), text: "1", value: true },
-    { parse: () => parseBooleanEnv("APP_VALUE"), text: "false", value: false },
-    { parse: () => parseBooleanEnv("APP_VALUE"), text: "0", value: false },
-    { parse: () => parseNumberEnv("APP_VALUE"), text: "-0.5", value: -0.5 },
-    { parse: () => parseIntegerEnv("APP_VALUE"), text: "-3", value: -3 },
-    { parse: () => parseEnumEnv("APP_VALUE", ["red", "blue"]), text: "blue", value: "blue" },
-  ];
-
-  for (const { parse, text, value } of cases) {
-    process.env.APP_VALUE = text;
-    assert.equal(parse(), value, `text "${text}"`);
-  }
+  assert.equal(parseStringEnv({ A: " text " }, "A"), " text ");
+  assert.equal(parseBooleanEnv({ A: "true" }, "A"), true);
+  assert.equal(parseBooleanEnv({ A: "1" }, "A"), true);
+  assert.equal(parseBooleanEnv({ A: "false" }, "A"), false);
+  assert.equal(parseBooleanEnv({ A: "0" }, "A"), false);
+  assert.equal(parseNumberEnv({ A: "-0.5" }, "A"), -0.5);
+  assert.equal(parseIntegerEnv({ A: "-3" }, "A"), -3);
+  assert.equal(parseEnumEnv({ A: "blue" }, "A", ["red", "blue"]), "blue");
 });
 
 await test("names the variable and says what is wrong with it, without quoting its value", () => {
-  const cases = [
-    { parse: () => parseStringEnv("APP_VALUE"), text: " ", message: "APP_VALUE must not be blank" },
-    {
-      parse: () => parseBooleanEnv("APP_VALUE"),
-      text: "yes",
-      message: "APP_VALUE must be one of true, false, 1, 0",
-    },
-    { parse: () => parseNumberEnv("APP_VALUE"), text: "", message: "APP_VALUE must not be blank" },
-    { parse: () => parseNumberEnv("APP_VALUE"), text: "1x", message: "APP_VALUE must be number" },
-    {
-      parse: () => parseNumberEnv("APP_VALUE"),
-      text: "Infinity",
-      message: "APP_VALUE must be number",
-    },
-    {
-      parse: () => parseNumberEnv("APP_VALUE", { minimum: 1 }),
-      text: "0.9",
-      message: "APP_VALUE must be >= 1",
-    },
-    {
-      parse: () => parseIntegerEnv("APP_VALUE"),
-      text: "1.5",
-      message: "APP_VALUE must be integer",
-    },
-    {
-      parse: () => parseIntegerEnv("APP_VALUE", { maximum: 3 }),
-      text: "4",
-      message: "APP_VALUE must be <= 3",
-    },
-    {
-      parse: () => parseEnumEnv("APP_VALUE", ["red", "blue"]),
-      text: "green",
-      message: "APP_VALUE must be one of red, blue",
-    },
-  ];
+  const blank = { message: "A must not be blank" };
+  const notBoolean = { message: "A must be one of true, false, 1, 0" };
+  const notNumber = { message: "A must be number" };
+  const notInteger = { message: "A must be integer" };
+  const notColor = { message: "A must be one of red, blue" };
 
-  for (const { parse, text, message } of cases) {
-    process.env.APP_VALUE = text;
-    assert.throws(parse, { message }, `text "${text}"`);
-  }
+  assert.throws(() => parseStringEnv({ A: " " }, "A"), blank);
+  assert.throws(() => parseNumberEnv({ A: "" }, "A"), blank);
+  assert.throws(() => parseBooleanEnv({ A: "yes" }, "A"), notBoolean);
+  assert.throws(() => parseNumberEnv({ A: "1x" }, "A"), notNumber);
+  assert.throws(() => parseNumberEnv({ A: "Infinity" }, "A"), notNumber);
+  assert.throws(() => parseIntegerEnv({ A: "1.5" }, "A"), notInteger);
+  assert.throws(() => parseEnumEnv({ A: "green" }, "A", ["red", "blue"]), notColor);
+});
+
+await test("keeps numbers and integers within their limits", () => {
+  const tooLow = { message: "A must be >= 1" };
+  const tooHigh = { message: "A must be <= 3" };
+
+  assert.throws(() => parseNumberEnv({ A: "0.9" }, "A", { minimum: 1 }), tooLow);
+  assert.throws(() => parseIntegerEnv({ A: "4" }, "A", { maximum: 3 }), tooHigh);
 });
 
 await test("uses the default only for a variable that isn't set, and requires one without a default", () => {
-  delete process.env.APP_VALUE;
-  assert.equal(parseIntegerEnv("APP_VALUE", { minimum: 1, default: 0 }), 0);
-  assert.equal(parseStringEnv("APP_VALUE", { default: undefined }), undefined);
-  assert.throws(() => parseStringEnv("APP_VALUE"), { message: "APP_VALUE must be set" });
+  const missing = { message: "A must be set" };
+  const blank = { message: "A must not be blank" };
 
-  process.env.APP_VALUE = "";
-  assert.throws(() => parseStringEnv("APP_VALUE", { default: "text" }), {
-    message: "APP_VALUE must not be blank",
-  });
+  assert.equal(parseIntegerEnv({}, "A", { minimum: 1, default: 0 }), 0);
+  assert.equal(parseStringEnv({}, "A", { default: undefined }), undefined);
+  assert.throws(() => parseStringEnv({}, "A"), missing);
+  assert.throws(() => parseStringEnv({ A: "" }, "A", { default: "text" }), blank);
 });

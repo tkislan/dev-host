@@ -11,13 +11,15 @@ interface Limits {
 }
 
 export function parseStringEnv<Default extends string | undefined = never>(
+  environment: NodeJS.ProcessEnv,
   name: string,
   options?: Fallback<Default>,
 ) {
-  return parseEnv(name, (text) => text, options);
+  return parseEnv(environment, name, (text) => text, options);
 }
 
 export function parseBooleanEnv<Default extends boolean | undefined = never>(
+  environment: NodeJS.ProcessEnv,
   name: string,
   options?: Fallback<Default>,
 ) {
@@ -25,36 +27,54 @@ export function parseBooleanEnv<Default extends boolean | undefined = never>(
     const value = check(name, Type.Enum(["true", "false", "1", "0"]), text);
     return value === "true" || value === "1";
   };
-  return parseEnv(name, parse, options);
+  return parseEnv(environment, name, parse, options);
 }
 
 export function parseNumberEnv<Default extends number | undefined = never>(
+  environment: NodeJS.ProcessEnv,
   name: string,
   options?: Limits | (Limits & Fallback<Default>),
 ) {
-  return parseEnv(name, (text) => check(name, Type.Number({ ...options }), Number(text)), options);
+  return parseEnv(
+    environment,
+    name,
+    (text) => check(name, Type.Number({ ...options }), Number(text)),
+    options,
+  );
 }
 
 export function parseIntegerEnv<Default extends number | undefined = never>(
+  environment: NodeJS.ProcessEnv,
   name: string,
   options?: Limits | (Limits & Fallback<Default>),
 ) {
-  return parseEnv(name, (text) => check(name, Type.Integer({ ...options }), Number(text)), options);
+  return parseEnv(
+    environment,
+    name,
+    (text) => check(name, Type.Integer({ ...options }), Number(text)),
+    options,
+  );
 }
 
 export function parseEnumEnv<
   const Member extends string,
   Default extends Member | undefined = never,
->(name: string, members: readonly Member[], options?: Fallback<Default>) {
-  return parseEnv(name, (text) => check(name, Type.Enum(members), text), options);
+>(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  members: readonly Member[],
+  options?: Fallback<Default>,
+) {
+  return parseEnv(environment, name, (text) => check(name, Type.Enum(members), text), options);
 }
 
 function parseEnv<Parsed, Default>(
+  environment: NodeJS.ProcessEnv,
   name: string,
   parse: (text: string) => Parsed,
   options: object | Fallback<Default> = {},
 ): Parsed | Default {
-  const text = process.env[name];
+  const text = environment[name];
   if (text === undefined) {
     if ("default" in options) {
       return options.default;
