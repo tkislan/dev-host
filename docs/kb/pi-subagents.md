@@ -6,8 +6,8 @@ subagent ran alone and two in parallel, each with a shell command.
 
 - **Pi has no subagents of its own.** An extension adds them. The example runs each one as
   `pi --mode json -p --no-session` and reads the messages it prints.
-- **In a program that isn't Pi, the example starts that program again.** It runs `process.argv[1]` with Pi's arguments.
-  From the host, that started a second host, which ignored them (tried on 2026-12-26 with Pi 1.12.0).
+- **In a program that isn't Pi, the example starts that program again**, and so
+  [it doesn't work in the host](#which-extensions-work-in-the-host). It runs `process.argv[1]` with Pi's arguments.
 - **A finished subagent's transcript is stored in the parent session.** The tool result entry of the
   `subagent` call holds every user, assistant, and tool result message of each subagent, under
   `details.results[].messages`. Reading the parent's session shows them, and no other session file exists.
@@ -45,3 +45,21 @@ Read in the source of `pi-subagents` 0.90.0 and `@tintinweb/pi-subagents` 0.27.0
 - **The parent session gets a record, not the transcript.** `@tintinweb/pi-subagents` appends a custom entry of
   type `subagents:record` with the result and the session file. `pi-subagents` stores the session file in its
   tool result and, for a background run, sends a custom message of type `subagent-notify` when it ends.
+
+## Which extensions work in the host
+
+Tried on 2026-12-29 with Pi 1.12.0 on Node 26.15.1, in sessions of the real host with
+[the fake model](pi-with-a-fake-model.md), one subagent at a time.
+
+- **The most used ones work.** `pi-subagents` 0.91.0, waiting and in the background, and `@tintinweb/pi-subagents`
+  0.27.0 and `@gotgenes/pi-subagents` 27.0.0, both waiting, ran their subagent, and the session ended. They use Pi's SDK
+  for it and need no `pi` program.
+- **Those that run `process.argv[1]` don't**, such as Pi's example. In the host that is `src/main.ts`, so they start a
+  second host. It ignores Pi's arguments, registers with the app and never ends, and the session waits for it. The host
+  leaves it so, because the most used extensions work.
+- **Pi has no setting for this.** [The report](https://github.com/earendil-works/pi/issues/9872) that the example does
+  this in programs that embed Pi was closed by a bot, and nobody has reopened it. Setting `process.argv[1]` to
+  `dist/bundle/cli.js` of the installed SDK when the host starts made the example work, also on Node 22.19.0.
+- **An extension that the host itself adds conflicts with the user's.** All three worked when the host passed their path
+  in `additionalExtensionPaths`. But when the user had also installed one with a tool of the same name, Pi reported an
+  error for it, and the host then starts no session.
