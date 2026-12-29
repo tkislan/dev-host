@@ -88,7 +88,7 @@ export class GitService implements IGitHandler, IHostService {
 
   stage({ directory, paths }: GitPathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
-      await this.git(root, "--literal-pathspecs", "add", "--", ...paths);
+      await this.git(root, "--literal-pathspecs", "add", "--", paths);
       return null;
     });
   }
@@ -96,7 +96,7 @@ export class GitService implements IGitHandler, IHostService {
   unstage({ directory, paths }: GitPathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       // `git restore --staged` fails before the first commit.
-      await this.git(root, "--literal-pathspecs", "reset", "--quiet", "--", ...paths);
+      await this.git(root, "--literal-pathspecs", "reset", "--quiet", "--", paths);
       return null;
     });
   }
@@ -114,20 +114,12 @@ export class GitService implements IGitHandler, IHostService {
       if (toRestore.length > 0) {
         // With `submodule.recurse`, git would also drop what is staged inside a submodule.
         const restore = ["restore", "--worktree", "--no-recurse-submodules"];
-        await this.git(root, "--literal-pathspecs", ...restore, "--", ...toRestore);
+        await this.git(root, "--literal-pathspecs", ...restore, "--", toRestore);
       }
       if (toDelete.length > 0) {
         // `git clean` skips files added with `git add --intent-to-add`.
-        await this.git(root, "update-index", "--force-remove", "--", ...toDelete);
-        await this.git(
-          root,
-          "--literal-pathspecs",
-          "clean",
-          "--force",
-          "--quiet",
-          "--",
-          ...toDelete,
-        );
+        await this.git(root, "update-index", "--force-remove", "--", toDelete);
+        await this.git(root, "--literal-pathspecs", "clean", "--force", "--quiet", "--", toDelete);
       }
       return null;
     });
@@ -274,7 +266,7 @@ export class GitService implements IGitHandler, IHostService {
     return parseStashList(await this.git(root, ...STASH_LIST));
   }
 
-  private async git(root: string, ...args: string[]): Promise<string> {
+  private async git(root: string, ...args: (string | string[])[]): Promise<string> {
     const { signal } = this.stop;
     if (signal.aborted) {
       throw new FailedOperation("other", "The host is stopping");
@@ -285,7 +277,7 @@ export class GitService implements IGitHandler, IHostService {
       const command = execFile(
         // `execFile`'s own limit stops only git and not its hooks, and SIGTERM makes some hooks lose unstaged changes.
         "timeout",
-        ["--signal=INT", String(seconds), "git", ...args],
+        ["--signal=INT", String(seconds), "git", ...args.flat()],
         {
           cwd: root,
           env: {

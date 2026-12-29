@@ -89,6 +89,15 @@ await test("lists, stages and unstages changed files from a subfolder", TIMEOUT,
   assert.deepEqual(changes(), ["A  -new#", " D deleted", "A  new/a", " M sub/file", "?? -new*"]);
 });
 
+await test("reports a list of paths that is too long for git", TIMEOUT, async () => {
+  const paths: GitPathsParams["paths"] = [
+    "file",
+    ...Array.from({ length: 1_000_000 }, () => "file"),
+  ];
+
+  await assert.rejects(service.stage({ directory: checkout, paths }), { reason: "other" });
+});
+
 await test("ignores a repository named in the host's environment", TIMEOUT, async () => {
   process.env = {
     ...GIT_ENVIRONMENT,
