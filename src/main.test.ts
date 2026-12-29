@@ -177,6 +177,7 @@ async function startHost(
       MISSION_CONTROL_URL: app.url,
       MISSION_CONTROL_API_KEY_FILE: keyFile,
       DEV_HOST_LOG_LEVEL: logLevel,
+      DEV_HOST_NAME: "build-box",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });

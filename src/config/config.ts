@@ -4,6 +4,8 @@ import { parseEnumEnv, parseStringEnv } from "./parse-env.ts";
 
 const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 const API_KEY_REGEX = /^[\x21-\x7e]+$/;
+// The app refuses any other name.
+const HOST_NAME_REGEX = /^[a-z0-9_-]+$/;
 
 export type IConfig = ReturnType<typeof readConfig>;
 export const IConfig = Symbol("IConfig");
@@ -16,7 +18,7 @@ export function readConfig(environment: NodeJS.ProcessEnv, hostname: string) {
       apiKey: parseApiKeyEnv(environment, "MISSION_CONTROL_API_KEY_FILE"),
     },
     host: {
-      name: parseStringEnv(environment, "DEV_HOST_NAME", { default: hostname }),
+      name: parseHostNameEnv(environment, "DEV_HOST_NAME", hostname),
       logLevel: parseEnumEnv(environment, "DEV_HOST_LOG_LEVEL", LOG_LEVELS, { default: "info" }),
     },
     pi: {
@@ -58,4 +60,14 @@ function parseApiKeyEnv(environment: NodeJS.ProcessEnv, name: string): string {
     );
   }
   return key;
+}
+
+function parseHostNameEnv(environment: NodeJS.ProcessEnv, name: string, hostname: string): string {
+  const hostName = parseStringEnv(environment, name, { default: hostname });
+  if (!HOST_NAME_REGEX.test(hostName)) {
+    throw new Error(
+      `${name} must have only a-z, 0-9, - and _, and must be set when the machine's hostname has other characters`,
+    );
+  }
+  return hostName;
 }
