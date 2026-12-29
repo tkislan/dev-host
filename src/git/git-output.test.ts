@@ -1,3 +1,4 @@
+import { Repository } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
@@ -626,6 +627,15 @@ const BRANCHES: { title: string; arrange: () => void; expected: GitBranchList }[
     expected: { current: "main", local: ["main"], remote: ["topic"] },
   },
   {
+    title: "a branch of a remote with a slash in its name",
+    arrange: () => {
+      addRemote("team/alice", "topic");
+      git(checkout, "remote", "set-head", "team/alice", "topic");
+      git(checkout, "config", "remote.team.url", root);
+    },
+    expected: { current: "main", local: ["main"], remote: ["topic"] },
+  },
+  {
     title: "branches that share their names with tags",
     arrange: () => {
       addRemote("origin", "topic");
@@ -655,7 +665,8 @@ for (const { title, arrange, expected } of BRANCHES) {
   await test(`parseBranches lists ${title}`, () => {
     arrange();
 
-    assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), expected);
+    const remotes = Repository.discover(checkout).remotes();
+    assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout, remotes), expected);
   });
 }
 
@@ -666,7 +677,11 @@ await test("parseBranches leaves out a remote's HEAD", () => {
   const { stdout } = run(BRANCH_LIST);
 
   assert.match(stdout, /^ {2}refs\/remotes\/origin\/HEAD$/m);
-  assert.deepEqual(parseBranches(stdout), { current: "main", local: ["main"], remote: ["topic"] });
+  assert.deepEqual(parseBranches(stdout, ["origin"]), {
+    current: "main",
+    local: ["main"],
+    remote: ["topic"],
+  });
 });
 
 await test("parseBranches keeps slashes and odd characters in names", () => {
@@ -676,7 +691,7 @@ await test("parseBranches keeps slashes and odd characters in names", () => {
     git(checkout, "update-ref", `refs/remotes/origin/remote/${name}`, "HEAD");
   }
 
-  const { current, local, remote } = parseBranches(run(BRANCH_LIST).stdout);
+  const { current, local, remote } = parseBranches(run(BRANCH_LIST).stdout, ["origin"]);
 
   assert.equal(current, "current/ünï");
   assert.deepEqual(local.toSorted(), [...BRANCH_NAMES, "current/ünï", "main"].toSorted());
@@ -688,12 +703,16 @@ await test("parseBranches takes the current branch from the worktree that git ru
   git(checkout, "worktree", "add", "--quiet", "-b", "topic", worktree);
 
   const local = ["main", "topic"];
-  assert.deepEqual(parseBranches(run(["-C", worktree, ...BRANCH_LIST]).stdout), {
+  assert.deepEqual(parseBranches(run(["-C", worktree, ...BRANCH_LIST]).stdout, []), {
     current: "topic",
     local,
     remote: [],
   });
-  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), { current: "main", local, remote: [] });
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout, []), {
+    current: "main",
+    local,
+    remote: [],
+  });
 });
 
 await test("parseBranches lists the branch with the latest commit first", () => {
@@ -704,7 +723,7 @@ await test("parseBranches lists the branch with the latest commit first", () => 
   );
   run(["fast-import", "--quiet"], commits.join(""));
 
-  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), {
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout, []), {
     current: "main",
     local: ["main", "c", "b", "a"],
     remote: ["e", "d"],
@@ -724,7 +743,7 @@ await test("parseBranches reads the same with the user's settings for colors, co
     git(checkout, "config", name, value);
   }
 
-  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout), {
+  assert.deepEqual(parseBranches(run(BRANCH_LIST).stdout, ["origin"]), {
     current: "main",
     local: ["main", "other"],
     remote: ["topic"],

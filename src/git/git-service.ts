@@ -81,9 +81,10 @@ export class GitService implements IGitHandler, IHostService {
 
   /** Doesn't wait for a running action. */
   listBranches({ directory }: GitDirectoryParams): Promise<GitBranchList> {
-    return withReason(async () =>
-      parseBranches(await this.git(openRepository(directory).root, ...BRANCH_LIST)),
-    );
+    return withReason(async () => {
+      const { repository, root } = openRepository(directory);
+      return parseBranches(await this.git(root, ...BRANCH_LIST), repository.remotes());
+    });
   }
 
   stage({ directory, paths }: GitPathsParams): Promise<null> {

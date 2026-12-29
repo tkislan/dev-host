@@ -30,7 +30,7 @@ const CHANGE_KINDS = new Map<string, GitChangeKind>([
   ["D", "deleted"],
 ]);
 // The `s` flag is for names with a Unicode line separator, which git allows.
-const BRANCH_REGEX = /^([* ]) refs\/(?:heads\/(.+)|remotes\/[^/]+\/(.+))$/s;
+const BRANCH_REGEX = /^([* ]) refs\/(?:heads\/(.+)|remotes\/(.+\/.+))$/s;
 // Git cuts an error message off after this many bytes, in the middle of a file's name.
 const GIT_MESSAGE_BYTES = 4096;
 
@@ -67,18 +67,23 @@ export function parseStashList(output: string): GitStashEntry[] {
   });
 }
 
-export function parseBranches(output: string): GitBranchList {
+export function parseBranches(output: string, remotes: string[]): GitBranchList {
   const branches: GitBranchList = { local: [], remote: [] };
   const onRemotes = new Set<string>();
   for (const line of output.split("\n")) {
-    const [, head, local, remote] = BRANCH_REGEX.exec(line) ?? [];
+    const [, head, local, tracking] = BRANCH_REGEX.exec(line) ?? [];
     if (local !== undefined) {
       branches.local.push(local);
       if (head === "*") {
         branches.current = local;
       }
-    } else if (remote !== undefined && remote !== "HEAD") {
-      onRemotes.add(remote);
+    } else if (tracking !== undefined) {
+      // The names are sorted, so the last match is the longest: `team/alice` can exist beside `team`.
+      const remote = remotes.findLast((name) => tracking.startsWith(`${name}/`));
+      const branch = tracking.slice((remote?.length ?? tracking.indexOf("/")) + 1);
+      if (branch !== "HEAD") {
+        onRemotes.add(branch);
+      }
     }
   }
   const locals = new Set(branches.local);
