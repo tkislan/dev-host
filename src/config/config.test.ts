@@ -63,6 +63,20 @@ await test("refuses an address that has more than a host and a port", () => {
   }
 });
 
+await test("refuses a name that the app would refuse, also when it is the machine's hostname", () => {
+  const message =
+    "DEV_HOST_NAME must have only a-z, 0-9, - and _, and must be set when the machine's hostname has other characters";
+
+  for (const name of ["Build-box", "build box", "build/box", "build.box", "böx", "build-box\n"]) {
+    const environment = { ...required, DEV_HOST_NAME: name };
+    assert.throws(() => readConfig(environment, "machine-1"), { message }, JSON.stringify(name));
+  }
+  assert.throws(() => readConfig(required, "Machine-1.local"), { message });
+
+  const environment = { ...required, DEV_HOST_NAME: "build_box-2" };
+  assert.equal(readConfig(environment, "Machine-1.local").host.name, "build_box-2");
+});
+
 await test("removes whitespace around the key", () => {
   writeFileSync(keyFile, " \r\nkey-1 \n\n");
 

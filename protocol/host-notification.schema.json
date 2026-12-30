@@ -133,7 +133,7 @@
           "type": "string"
         },
         "name": {
-          "description": "Identifies the host among its user's hosts. Must not be blank.",
+          "description": "Identifies the host among its user's hosts. One or more of `a`-`z`, `0`-`9`, `-`, and `_`.",
           "type": "string"
         }
       },
