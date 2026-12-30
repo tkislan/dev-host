@@ -161,7 +161,6 @@ await test(
     hold.release();
     await sent;
 
-    // The end of the first session must not hide the one that continues it.
     assert.equal((await sessions.readSession({ id })).running, true);
     writeFileSync(join(folder, "go"), "");
     assert.deepEqual(await readConversation(id), [
@@ -500,7 +499,6 @@ async function readFinished(id: string) {
   return entries.map(({ id: _id, timestamp: _timestamp, ...entry }) => entry);
 }
 
-/** The text of each prompt, and the type of every other entry. */
 async function readConversation(id: string): Promise<string[]> {
   const entries = await readFinished(id);
   return entries.map((entry) => (entry.type === "user" ? entry.text : entry.type));

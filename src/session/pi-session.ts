@@ -105,7 +105,6 @@ export class PiSession implements ISession {
   }
 }
 
-/** Finishes once Pi has queued the prompt or started a run with it. `run` lasts as long as a run that it started. */
 async function sendToPi(session: AgentSession, prompt: string): Promise<{ run: Promise<void> }> {
   const taken = Promise.withResolvers<boolean>();
   const run = session.prompt(prompt, {

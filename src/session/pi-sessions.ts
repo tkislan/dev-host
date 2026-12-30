@@ -86,7 +86,6 @@ export class PiSessions implements ISessionsHandler, IHostService {
     return { running: false, entries: toTranscript(stored.getBranch()), queued: [] };
   }
 
-  /** Starts a session, or continues the stored one with this ID, and returns the session's ID. */
   private async startOrContinue(prompt: string, storedId?: string): Promise<string> {
     if (this.disposed) {
       throw new FailedOperation("other", "The host is stopping");
