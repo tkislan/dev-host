@@ -3,6 +3,7 @@ import { Container } from "inversify";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -193,6 +194,25 @@ await test(
     const { id } = await sessions.startSession({ prompt: "first" });
 
     assert.deepEqual(await readConversation(id), ["extension", "assistant", "first", "assistant"]);
+  },
+);
+
+await test(
+  "refuses a prompt for a session whose file it can read but not write",
+  { ...TIMEOUT, skip: process.getuid?.() === 0 && "The superuser can write every file" },
+  async () => {
+    const { id } = await sessions.startSession({ prompt: "first" });
+    await readFinished(id);
+    const path = SessionManager.findById(folder, id);
+    assert(path !== undefined);
+    chmodSync(path, 0o444);
+
+    await assert.rejects(sessions.sendPrompt({ id, prompt: "second" }), {
+      reason: "other",
+      message: /^EACCES/,
+    });
+
+    assert.deepEqual(await readConversation(id), ["first", "assistant"]);
   },
 );
 

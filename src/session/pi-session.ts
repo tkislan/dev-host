@@ -11,6 +11,7 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { access, constants } from "node:fs/promises";
 import type { IConfig } from "../config/config.ts";
 import type { ISession, ISessionOptions, SessionState } from "./types.ts";
 
@@ -20,6 +21,7 @@ export class PiSession implements ISession {
   readonly startedAt = new Date();
   state: SessionState = "starting";
   private readonly directory: string;
+  private readonly storedPath: string | undefined;
   private readonly onEnded: (session: ISession) => void;
   private readonly manager: SessionManager;
   private readonly accepted = Promise.withResolvers<void>();
@@ -31,6 +33,7 @@ export class PiSession implements ISession {
   constructor({ directory, prompt, storedPath, onEnded }: ISessionOptions, config: IConfig) {
     this.directory = directory;
     this.prompt = prompt;
+    this.storedPath = storedPath;
     this.onEnded = onEnded;
     this.manager =
       storedPath === undefined
@@ -73,6 +76,10 @@ export class PiSession implements ISession {
     let runtime: AgentSessionRuntime | undefined;
     let run: Promise<void>;
     try {
+      if (this.storedPath !== undefined) {
+        // Pi writes to it only after it has accepted the prompt, when a failure ends the host.
+        await access(this.storedPath, constants.W_OK);
+      }
       runtime = await createRuntime(this.directory, this.manager);
       await runtime.session.bindExtensions({});
       ({ run } = await sendToPi(runtime.session, this.prompt));

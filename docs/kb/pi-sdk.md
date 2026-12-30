@@ -122,9 +122,11 @@ unless a point says that it was read in `dist/core/`:
   the host looks at `isStreaming` before it gives Pi a prompt.
 - **An extension can start a run before the host's first prompt**, with `pi.sendUserMessage()` in its `session_start`
   handler. The first prompt is then queued as well, and its `prompt()` call finishes long before its answer.
-  `waitForIdle()` finishes after the run.
+  `waitForIdle()` finishes after the run. If that run fails, Pi reports the error to its extensions and not to the host.
 - **`steer()` and `followUp()` expand prompt templates**, and `prompt()` with `expandPromptTemplates: false` doesn't.
   They also expand skill commands, and throw for the command of an extension (read).
 - **`SessionManager.open(path, sessionDirectory, folder)` continues a stored session** under the same ID, in the same
-  file, and with its model, also when that isn't the default one. Without `folder`, Pi runs it in the folder that the
-  file names (read), which can be another one when two folders share a store.
+  file, and with its model, also when that isn't the default one. Without `folder`, the manager keeps the folder that
+  the file names, and `createAgentSessionRuntime()` refuses the session when that folder is gone (read).
+- **Pi writes to a continued session's file only after `started`.** When it can't, `prompt()` rejects, which ends the
+  host. So the host checks first that it can write to the file.
