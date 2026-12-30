@@ -189,6 +189,10 @@ export interface SessionTranscript {
    */
   entries: TranscriptEntry[];
   /**
+   * The prompts that wait until the agent has finished, the next one first.
+   */
+  queued: string[];
+  /**
    * Whether the host itself is running the session.
    */
   running: boolean;

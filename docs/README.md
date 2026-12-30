@@ -22,14 +22,16 @@ which made the host.
 - [0012: Ship no standalone executable for now](adr/0012-ship-no-standalone-executable-for-now.md)
 - [0013: Load a folder's `.pi` resources only when it is trusted](adr/0013-load-a-folders-pi-resources-only-when-trusted.md)
 - [0014: Change checkouts through the git command](adr/0014-change-checkouts-through-the-git-command.md)
-- [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
+- [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md), extended by
+  0018
 - [0016: Update dependencies with Renovate, minor and patch versions in one pull request](adr/0016-update-dependencies-with-renovate.md)
 - [0017: Read the environment in one config service, with TypeBox](adr/0017-read-the-environment-in-one-config-service.md)
+- [0018: Queue further prompts in Pi, and open a session again for each run](adr/0018-queue-prompts-in-pi.md)
 
 ## Knowledge
 
-- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, project trust,
-  provider sign-in, worker threads
+- [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, queued
+  prompts, project trust, provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md)
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls

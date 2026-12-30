@@ -25,6 +25,8 @@ import { SessionFactory } from "./session-factory.ts";
 
 const TIMEOUT = { timeout: 20_000 };
 const WAIT_LIMIT_MS = 10_000;
+const WAIT_FOR_GO =
+  "touch waiting; until [ -e go ] || [ $SECONDS -ge 10 ]; do sleep 0.01; done; echo finished";
 
 let root: string;
 let folder: string;
@@ -47,23 +49,20 @@ afterEach(async () => {
 });
 
 await test("reads a session while it runs, and all of it afterwards", TIMEOUT, async () => {
-  const command =
-    "touch waiting; until [ -e go ] || [ $SECONDS -ge 10 ]; do sleep 0.01; done; echo finished";
-
-  const { id } = await sessions.startSession({ prompt: `run ${command}` });
+  const { id } = await sessions.startSession({ prompt: `run ${WAIT_FOR_GO}` });
   await waitFor(() => existsSync(join(folder, "waiting")), "the command to wait");
   assert.equal((await sessions.readSession({ id })).running, true);
   assert.equal((await sessions.listSessions()).sessions[0]?.running, true);
   writeFileSync(join(folder, "go"), "");
 
   assert.deepEqual(await readFinished(id), [
-    { type: "user", text: `run ${command}` },
+    { type: "user", text: `run ${WAIT_FOR_GO}` },
     {
       type: "assistant",
       content: [
         { type: "thinking", text: "Thinking" },
         { type: "text", text: "Running" },
-        { type: "toolCall", id: "call-1", name: "bash", arguments: { command } },
+        { type: "toolCall", id: "call-1", name: "bash", arguments: { command: WAIT_FOR_GO } },
       ],
       error: undefined,
     },
@@ -95,6 +94,103 @@ await test(
   },
 );
 
+await test(
+  "queues the prompts that are sent during a run, except one that an extension consumed, and answers them after it",
+  TIMEOUT,
+  async () => {
+    const { id } = await sessions.startSession({ prompt: `run ${WAIT_FOR_GO}` });
+    await waitFor(() => existsSync(join(folder, "waiting")), "the command to wait");
+
+    await sessions.sendPrompt({ id, prompt: "second" });
+    await assert.rejects(sessions.sendPrompt({ id, prompt: "consume" }), { reason: "other" });
+    await sessions.sendPrompt({ id, prompt: "third" });
+
+    assert.deepEqual((await sessions.readSession({ id })).queued, ["second", "third"]);
+    writeFileSync(join(folder, "go"), "");
+    assert.deepEqual(await readConversation(id), [
+      `run ${WAIT_FOR_GO}`,
+      "assistant",
+      "toolResult",
+      "assistant",
+      "second",
+      "assistant",
+      "third",
+      "assistant",
+    ]);
+  },
+);
+
+await test(
+  "continues a session that another instance ran, once for two prompts at the same time, and answers both",
+  TIMEOUT,
+  async () => {
+    const { id } = await sessions.startSession({ prompt: "first" });
+    await readFinished(id);
+    sessions = createSessions();
+    const hold = holdSessionsAt("session_start");
+
+    const sent = Promise.all([
+      sessions.sendPrompt({ id, prompt: "second" }),
+      sessions.sendPrompt({ id, prompt: "third" }),
+    ]);
+
+    await waitFor(() => hold.reached() === 1, "the session to start");
+    assert.deepEqual(await listWithoutTimes(), [{ id, title: "first", running: false }]);
+    hold.release();
+    await sent;
+    assert.deepEqual(await readConversation(id), [
+      "first",
+      "assistant",
+      "second",
+      "assistant",
+      "third",
+      "assistant",
+    ]);
+  },
+);
+
+await test(
+  "continues a session only when it has ended, for a prompt that is sent while its run is ending",
+  TIMEOUT,
+  async () => {
+    const hold = holdSessionsAt("agent_settled");
+    const { id } = await sessions.startSession({ prompt: "first" });
+    await waitFor(() => hold.reached() === 1, "the run to end");
+
+    const sent = sessions.sendPrompt({ id, prompt: `run ${WAIT_FOR_GO}` });
+    hold.release();
+    await sent;
+
+    // The end of the first session must not hide the one that continues it.
+    assert.equal((await sessions.readSession({ id })).running, true);
+    writeFileSync(join(folder, "go"), "");
+    assert.deepEqual(await readConversation(id), [
+      "first",
+      "assistant",
+      `run ${WAIT_FOR_GO}`,
+      "assistant",
+      "toolResult",
+      "assistant",
+    ]);
+  },
+);
+
+await test(
+  "answers the first prompt after a run that an extension started before it",
+  TIMEOUT,
+  async () => {
+    mkdirSync(join(agentDirectory, "extensions"));
+    writeFileSync(
+      join(agentDirectory, "extensions", "starter.ts"),
+      `export default (pi) => pi.on("session_start", () => pi.sendUserMessage("extension"));`,
+    );
+
+    const { id } = await sessions.startSession({ prompt: "first" });
+
+    assert.deepEqual(await readConversation(id), ["extension", "assistant", "first", "assistant"]);
+  },
+);
+
 await test("keeps the reason of an answer that failed", TIMEOUT, async () => {
   const { id } = await sessions.startSession({ prompt: "fail" });
 
@@ -121,6 +217,9 @@ await test(
     });
     assert.deepEqual(await sessions.listSessions(), { sessions: [] });
     await assert.rejects(sessions.readSession({ id: "unknown" }), { reason: "notFound" });
+    await assert.rejects(sessions.sendPrompt({ id: "unknown", prompt: "hi" }), {
+      reason: "notFound",
+    });
   },
 );
 
@@ -231,12 +330,40 @@ await test(
 
     const { id } = await sessions.startSession({ prompt });
 
-    assert.deepEqual(await sessions.readSession({ id }), { running: true, entries: [] });
+    assert.deepEqual(await sessions.readSession({ id }), {
+      running: true,
+      entries: [],
+      queued: [],
+    });
     assert.deepEqual(await listWithoutTimes(), [
       { id, title: "b".repeat(200), running: true },
       { id: earlier.id, title: "hi", running: false },
     ]);
     hold.release();
+  },
+);
+
+await test(
+  "drops the prompt that waits when the host stops, and refuses one that is sent meanwhile",
+  TIMEOUT,
+  async () => {
+    const { id } = await sessions.startSession({ prompt: `run ${WAIT_FOR_GO}` });
+    await waitFor(() => existsSync(join(folder, "waiting")), "the command to wait");
+    await sessions.sendPrompt({ id, prompt: "waiting" });
+
+    const stopped = sessions.dispose();
+
+    await assert.rejects(sessions.sendPrompt({ id, prompt: "late" }), {
+      reason: "other",
+      message: "The host is stopping",
+    });
+    await stopped;
+    assert.deepEqual(await readConversation(id), [
+      `run ${WAIT_FOR_GO}`,
+      "assistant",
+      "toolResult",
+      "assistant",
+    ]);
   },
 );
 
@@ -371,6 +498,12 @@ async function readFinished(id: string) {
   await waitFor(async () => !(await sessions.readSession({ id })).running, "the session to end");
   const { entries } = await sessions.readSession({ id });
   return entries.map(({ id: _id, timestamp: _timestamp, ...entry }) => entry);
+}
+
+/** The text of each prompt, and the type of every other entry. */
+async function readConversation(id: string): Promise<string[]> {
+  const entries = await readFinished(id);
+  return entries.map((entry) => (entry.type === "user" ? entry.text : entry.type));
 }
 
 async function waitFor(condition: () => boolean | Promise<boolean>, what: string): Promise<void> {

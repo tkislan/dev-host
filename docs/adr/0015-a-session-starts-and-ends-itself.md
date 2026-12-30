@@ -1,6 +1,7 @@
 # 0015: A session is one object that starts and ends itself
 
-- Status: Accepted
+- Status: Accepted, extended by [0018](0018-queue-prompts-in-pi.md), which sends a session further prompts, and opens a
+  stored one again as a new object
 - Date: 2026-12-27
 
 ## Context

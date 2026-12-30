@@ -57,6 +57,12 @@ export type ServerRequest =
   | {
       id: number;
       jsonrpc: "2.0";
+      method: "sendPrompt";
+      params: SendPromptParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
       method: "listSessions";
     }
   | {
@@ -171,9 +177,19 @@ export interface RecursiveParams {
   recursive: boolean;
 }
 /**
- * The prompt of a new session, in a call's `params` or a REST request's body.
+ * A prompt, as the `params` of a `startSession` call or the body of a REST request.
  */
 export interface StartSessionParams {
+  prompt: string;
+}
+/**
+ * The `params` of a `sendPrompt` call.
+ */
+export interface SendPromptParams {
+  /**
+   * Pi's own ID of the session, which can have ended.
+   */
+  id: string;
   prompt: string;
 }
 /**

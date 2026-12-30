@@ -108,6 +108,8 @@ function carryOut(
       return files.deleteDirectory(request.params);
     case "startSession":
       return sessions.startSession(request.params);
+    case "sendPrompt":
+      return sessions.sendPrompt(request.params);
     case "listSessions":
       return sessions.listSessions();
     case "readSession":

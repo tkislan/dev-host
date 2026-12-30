@@ -7,7 +7,11 @@ import type {
   SessionTranscript,
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
-import type { SessionParams, StartSessionParams } from "../protocol/server-request.schema.d.ts";
+import type {
+  SendPromptParams,
+  SessionParams,
+  StartSessionParams,
+} from "../protocol/server-request.schema.d.ts";
 import { toTranscript } from "./transcript.ts";
 import type { ISession, ISessionFactory } from "./types.ts";
 
@@ -34,23 +38,19 @@ export class PiSessions implements ISessionsHandler, IHostService {
   }
 
   async startSession({ prompt }: StartSessionParams): Promise<StartedSession> {
-    if (this.disposed) {
-      throw new FailedOperation("other", "The host is stopping");
+    return { id: await this.startOrContinue(prompt) };
+  }
+
+  async sendPrompt({ id, prompt }: SendPromptParams): Promise<null> {
+    let session = this.sessions.get(id);
+    while (session !== undefined && !this.disposed) {
+      if (await reportRefusal(session.send(prompt))) {
+        return null;
+      }
+      session = this.sessions.get(id);
     }
-    const session = this.factory.create({
-      directory: this.directory,
-      prompt,
-      onEnded: (ended) => {
-        this.sessions.delete(ended.id);
-      },
-    });
-    this.sessions.set(session.id, session);
-    try {
-      await session.start();
-    } catch (error) {
-      throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
-    }
-    return { id: session.id };
+    await this.startOrContinue(prompt, id);
+    return null;
   }
 
   async listSessions(): Promise<SessionList> {
@@ -79,21 +79,44 @@ export class PiSessions implements ISessionsHandler, IHostService {
   async readSession({ id }: SessionParams): Promise<SessionTranscript> {
     const session = this.sessions.get(id);
     if (session?.state === "running") {
-      return { running: true, entries: toTranscript(session.entries()) };
+      const entries = toTranscript(session.entries());
+      return { running: true, entries, queued: session.queued() };
     }
-    const stored = openStoredSession(this.directory, id, this.config.pi.sessionDirectory);
-    return { running: false, entries: toTranscript(stored.getBranch()) };
+    const stored = SessionManager.open(this.findStored(id));
+    return { running: false, entries: toTranscript(stored.getBranch()), queued: [] };
+  }
+
+  /** Starts a session, or continues the stored one with this ID, and returns the session's ID. */
+  private async startOrContinue(prompt: string, storedId?: string): Promise<string> {
+    if (this.disposed) {
+      throw new FailedOperation("other", "The host is stopping");
+    }
+    const session = this.factory.create({
+      directory: this.directory,
+      prompt,
+      storedPath: storedId === undefined ? undefined : this.findStored(storedId),
+      onEnded: (ended) => {
+        this.sessions.delete(ended.id);
+      },
+    });
+    this.sessions.set(session.id, session);
+    await reportRefusal(session.start());
+    return session.id;
+  }
+
+  private findStored(id: string): string {
+    const path = SessionManager.findById(this.directory, id, this.config.pi.sessionDirectory);
+    if (path === undefined) {
+      throw new FailedOperation("notFound", `There is no session ${id}`);
+    }
+    return path;
   }
 }
 
-function openStoredSession(
-  directory: string,
-  id: string,
-  sessionDirectory: string | undefined,
-): SessionManager {
-  const path = SessionManager.findById(directory, id, sessionDirectory);
-  if (path === undefined) {
-    throw new FailedOperation("notFound", `There is no session ${id}`);
+async function reportRefusal<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
   }
-  return SessionManager.open(path);
 }

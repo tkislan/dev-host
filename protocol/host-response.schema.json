@@ -451,6 +451,14 @@
             "$ref": "#/$defs/TranscriptEntry"
           }
         },
+        "queued": {
+          "description": "The prompts that wait until the agent has finished, the next one first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "running": {
           "description": "Whether the host itself is running the session.",
           "type": "boolean"
@@ -458,7 +466,8 @@
       },
       "required": [
         "running",
-        "entries"
+        "entries",
+        "queued"
       ]
     },
     "StartedSession": {
