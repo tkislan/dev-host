@@ -25,6 +25,7 @@ which made the host.
 - [0015: A session is one object that starts and ends itself](adr/0015-a-session-starts-and-ends-itself.md)
 - [0016: Update dependencies with Renovate, minor and patch versions in one pull request](adr/0016-update-dependencies-with-renovate.md)
 - [0017: Read the environment in one config service, with TypeBox](adr/0017-read-the-environment-in-one-config-service.md)
+- [0019: Read GitHub through the user's `gh`](adr/0019-read-github-through-gh.md)
 
 ## Knowledge
 
@@ -35,6 +36,8 @@ which made the host.
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
 - [Changing a checkout with the `git` command](kb/git-command.md): reading its status, what a stash, switch or pull does
   without an error, and stopping git and its hooks
+- [Reading pull requests with `gh`](kb/github-cli.md): which one it finds, what it prints, its exit codes, and the
+  environment variables that change them
 - [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, binary messages, pings, large answers
   and the send queue, message sizes, and what differs between Node versions
 - [Node's file functions](kb/files.md): creating and deleting, paths with links, `..` or NUL bytes, overlapping writes,
@@ -60,3 +63,5 @@ which made the host.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).
+- What makes the host look up a pull request, and which messages carry it to the app? `GitHubService` can read one
+  ([0019](adr/0019-read-github-through-gh.md)), but nothing calls it yet.
