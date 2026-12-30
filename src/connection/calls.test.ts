@@ -27,8 +27,9 @@ import {
   type FakeApp,
 } from "./fake-app.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
+import { fakeGitHandler } from "./fake-git-handler.ts";
 import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
-import { FailedOperation, type IFilesHandler } from "./types.ts";
+import { FailedOperation, type IFilesHandler, type IGitHandler } from "./types.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const LARGEST_ID = 4_294_967_295;
@@ -70,6 +71,8 @@ await test(
     assert.deepEqual(await receiveError(socket), { id: 2, code: -32601, data: undefined });
     sendCall(socket, 3, "writeFile", { path: "without-content" });
     assert.deepEqual(await receiveError(socket), { id: 3, code: -32601, data: undefined });
+    sendCall(socket, 4, "gitUnstage", { directory: ".", paths: [] });
+    assert.deepEqual(await receiveError(socket), { id: 4, code: -32601, data: undefined });
     await assertNothingSent(socket);
   },
 );
@@ -111,6 +114,44 @@ await test("carries out each call with the function of its own name", TIMEOUT, a
   sendCall(socket, 6, "deleteDirectory", { path: folder, recursive: false });
   assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 6, result: null });
   assert(!existsSync(folder));
+});
+
+await test("carries out each git call with the function of its own name", TIMEOUT, async (t) => {
+  const git = fakeGitHandler();
+  const { socket } = await startRegistered(t, fakeFilesHandler(), git);
+  const directory = "folder";
+  const inDirectory = { directory };
+  const withPaths = { directory, paths: ["file"] };
+  const withId = { directory, id: "entry-1" };
+  const changes = { root: "/checkout/", staged: [], unstaged: [], conflicted: [] };
+  const calls = [
+    ["gitListChanges", "listChanges", inDirectory, changes],
+    ["gitListBranches", "listBranches", inDirectory, { local: [], remote: [] }],
+    ["gitStage", "stage", withPaths, null],
+    ["gitUnstage", "unstage", withPaths, null],
+    ["gitReject", "reject", withPaths, null],
+    ["gitCommit", "commit", { directory, message: "change" }, null],
+    ["gitPull", "pull", inDirectory, null],
+    ["gitPush", "push", inDirectory, null],
+    ["gitSync", "sync", inDirectory, null],
+    ["gitCheckout", "checkout", { directory, branch: "topic" }, { outcome: "switched" }],
+    ["gitListStash", "listStash", inDirectory, { entries: [] }],
+    ["gitDropStash", "dropStash", withId, null],
+    ["gitRestoreStash", "restoreStash", withId, null],
+  ] as const;
+
+  for (const [id, [method, name, params, result]] of calls.entries()) {
+    const { mock } = t.mock.method(git, name);
+
+    sendCall(socket, id, method, params);
+
+    assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id, result }, method);
+    assert.deepEqual(
+      mock.calls.map((call) => call.arguments),
+      [[params]],
+      method,
+    );
+  }
 });
 
 await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (t) => {
@@ -200,13 +241,18 @@ function temporaryDirectory(t: TestContext): string {
   return directory;
 }
 
-async function startRegistered(t: TestContext, files: IFilesHandler) {
+async function startRegistered(
+  t: TestContext,
+  files: IFilesHandler,
+  git: IGitHandler = fakeGitHandler(),
+) {
   const container = createConnectionContainer(
     app.url,
     fakeLogger(),
     5_000,
     files,
     fakeSessionsHandler(),
+    git,
   );
   const services = startServices(container);
   t.after(() => services.dispose(), TIMEOUT);

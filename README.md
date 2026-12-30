@@ -4,7 +4,8 @@ Runs [Pi](https://pi.dev) sessions headless on a machine, controlled from
 [Pi Mission Control](https://github.com/tkislan/pi-mission-control). It connects to the app and sends it the branch and
 commit of the git checkout it was started in, and the app lists the machine as online. The app can start a Pi session in
 that folder with a prompt, list the folder's sessions, and read what was said and done in each. It can also list, read,
-write and delete files and directories on the machine.
+write and delete files and directories on the machine, and change its git checkouts: stage, reject and commit files,
+pull, push, switch branches, and use git's stash.
 
 ## Start it
 
@@ -21,6 +22,8 @@ Paste the key, press Enter and Ctrl-D, and install the dependencies, in this rep
 ```sh
 npm ci --omit=dev
 ```
+
+The git actions need git 2.37 or later, and `timeout` from coreutils, which macOS doesn't have.
 
 Sessions use the model provider, the default model, the extensions and most other settings that Pi has on the machine.
 Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. Pi's variables `PI_CODING_AGENT_DIR` and
@@ -52,7 +55,7 @@ checkout: start Pi in it and enter `/trust`.
 | `DEV_HOST_NAME` | Optional. The name the app lists this machine under, made only of `a`-`z`, `0`-`9`, `-` and `_`. The machine's hostname when it isn't set, so set it when the hostname has other characters, such as a dot or an uppercase letter. Two hosts on one machine each need their own |
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
-later. Ctrl-C or SIGTERM stops it.
+later. Ctrl-C or SIGTERM stops it, and interrupts running git actions, as Ctrl-C does in a terminal.
 
 The host logs to stdout, errors included, one JSON object per line with `time`, `level` and `message`. It keeps running
 when the program that reads the log ends. Closing the terminal it runs in stops it.

@@ -60,6 +60,18 @@
               "$ref": "#/$defs/SessionTranscript"
             },
             {
+              "$ref": "#/$defs/GitChanges"
+            },
+            {
+              "$ref": "#/$defs/GitBranchList"
+            },
+            {
+              "$ref": "#/$defs/GitCheckoutResult"
+            },
+            {
+              "$ref": "#/$defs/GitStashList"
+            },
+            {
               "type": "null"
             }
           ]
@@ -213,6 +225,163 @@
         "permissionDenied",
         "tooLarge",
         "other"
+      ]
+    },
+    "GitBranchList": {
+      "description": "The names of a repository's branches, the latest commit first.",
+      "type": "object",
+      "properties": {
+        "current": {
+          "description": "Missing when no branch is checked out, or it has no commit yet.",
+          "type": "string"
+        },
+        "local": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remote": {
+          "description": "Those that git knows only from a remote, without the remote's name: `topic` for `origin/topic`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "local",
+        "remote"
+      ]
+    },
+    "GitChangeKind": {
+      "type": "string",
+      "enum": [
+        "added",
+        "modified",
+        "deleted"
+      ]
+    },
+    "GitChanges": {
+      "description": "The uncommitted changes of a git checkout.\n\nA file with staged and unstaged changes is in `staged` and `unstaged`. One in conflict is only in\n`conflicted`.",
+      "type": "object",
+      "properties": {
+        "conflicted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "root": {
+          "description": "The checkout's folder, with a slash at its end. All paths are relative to it.",
+          "type": "string"
+        },
+        "staged": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GitFileChange"
+          }
+        },
+        "unstaged": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GitFileChange"
+          }
+        }
+      },
+      "required": [
+        "root",
+        "staged",
+        "unstaged",
+        "conflicted"
+      ]
+    },
+    "GitCheckoutResult": {
+      "description": "The `result` of a `gitCheckout` call. A `blocked` checkout has changed nothing.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mergeError": {
+              "description": "Why `merge` failed after the switch, such as a conflict or a file that git didn't track. The\nstash keeps a copy.",
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string",
+              "const": "switched"
+            }
+          },
+          "required": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "inTheWay": {
+              "description": "Relative to the checkout's root. A folder stands for everything in it.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "outcome": {
+              "type": "string",
+              "const": "blocked"
+            }
+          },
+          "required": [
+            "outcome",
+            "inTheWay"
+          ]
+        }
+      ]
+    },
+    "GitFileChange": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/GitChangeKind"
+        },
+        "path": {
+          "description": "Relative to the checkout's root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "change"
+      ]
+    },
+    "GitStashEntry": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "As `git stash list` shows it, such as `On main: In the way of topic`.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "description"
+      ]
+    },
+    "GitStashList": {
+      "description": "The entries of git's stash, the newest first.",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GitStashEntry"
+          }
+        }
+      },
+      "required": [
+        "entries"
       ]
     },
     "ReadFileResult": {

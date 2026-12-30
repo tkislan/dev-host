@@ -1,6 +1,10 @@
 import type {
   DirectoryListing,
   FailureReason,
+  GitBranchList,
+  GitChanges,
+  GitCheckoutResult,
+  GitStashList,
   HostResponse,
   ReadFileResult,
   SessionList,
@@ -9,7 +13,12 @@ import type {
 } from "../protocol/host-response.schema.d.ts";
 import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
 import { parseCall, type IncomingCall } from "./incoming.ts";
-import { FailedOperation, type IFilesHandler, type ISessionsHandler } from "./types.ts";
+import {
+  FailedOperation,
+  type IFilesHandler,
+  type IGitHandler,
+  type ISessionsHandler,
+} from "./types.ts";
 
 // Above the answer with a file of 2 MiB, which is about 2.7 MiB of base64.
 const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
@@ -24,13 +33,14 @@ export async function answerCall(
   socket: WebSocket,
   files: IFilesHandler,
   sessions: ISessionsHandler,
+  git: IGitHandler,
   data: unknown,
 ): Promise<void> {
   const call = typeof data === "string" ? parseCall(data) : undefined;
   if (call === undefined) {
     return;
   }
-  let text = JSON.stringify(await respond(files, sessions, call), toWellFormed);
+  let text = JSON.stringify(await respond(files, sessions, git, call), toWellFormed);
   if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) {
     text = JSON.stringify(failure(call.id, "tooLarge", "The answer is above 4 MiB"));
   }
@@ -45,6 +55,7 @@ function toWellFormed(_key: string, value: unknown): unknown {
 async function respond(
   files: IFilesHandler,
   sessions: ISessionsHandler,
+  git: IGitHandler,
   { id, request }: IncomingCall,
 ): Promise<HostResponse> {
   if (request === undefined) {
@@ -52,7 +63,7 @@ async function respond(
     return { jsonrpc: "2.0", id, error: { code: UNKNOWN_CALL_CODE, message } };
   }
   try {
-    return { jsonrpc: "2.0", id, result: await carryOut(files, sessions, request) };
+    return { jsonrpc: "2.0", id, result: await carryOut(files, sessions, git, request) };
   } catch (error) {
     if (!(error instanceof FailedOperation)) {
       throw error;
@@ -68,9 +79,19 @@ function failure(id: number, reason: FailureReason, message: string): HostRespon
 function carryOut(
   files: IFilesHandler,
   sessions: ISessionsHandler,
+  git: IGitHandler,
   request: ServerRequest,
 ): Promise<
-  DirectoryListing | ReadFileResult | StartedSession | SessionList | SessionTranscript | null
+  | DirectoryListing
+  | ReadFileResult
+  | StartedSession
+  | SessionList
+  | SessionTranscript
+  | GitChanges
+  | GitBranchList
+  | GitCheckoutResult
+  | GitStashList
+  | null
 > {
   switch (request.method) {
     case "listDirectory":
@@ -91,6 +112,32 @@ function carryOut(
       return sessions.listSessions();
     case "readSession":
       return sessions.readSession(request.params);
+    case "gitListChanges":
+      return git.listChanges(request.params);
+    case "gitListBranches":
+      return git.listBranches(request.params);
+    case "gitStage":
+      return git.stage(request.params);
+    case "gitUnstage":
+      return git.unstage(request.params);
+    case "gitReject":
+      return git.reject(request.params);
+    case "gitCommit":
+      return git.commit(request.params);
+    case "gitPull":
+      return git.pull(request.params);
+    case "gitPush":
+      return git.push(request.params);
+    case "gitSync":
+      return git.sync(request.params);
+    case "gitCheckout":
+      return git.checkout(request.params);
+    case "gitListStash":
+      return git.listStash(request.params);
+    case "gitDropStash":
+      return git.dropStash(request.params);
+    case "gitRestoreStash":
+      return git.restoreStash(request.params);
     default:
       request satisfies never;
       throw new FailedOperation("other", "Unknown request method");

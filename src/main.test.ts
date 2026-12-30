@@ -2,7 +2,7 @@ import { Repository } from "@napi-rs/simple-git";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -24,6 +24,7 @@ import {
   startFakeApp,
   type FakeApp,
 } from "./connection/fake-app.ts";
+import { git, GIT_ENVIRONMENT, write } from "./git/run-git.ts";
 import type { HostResponse } from "./protocol/host-response.schema.d.ts";
 import { createPiEnvironment } from "./session/pi-agent-directory.ts";
 
@@ -136,6 +137,68 @@ await test("ends the command of a running session when its terminal closes", TIM
   await delay(1_200);
   assert(!existsSync(join(directory, "survived")));
 });
+
+await test("stages and commits a file in the folder it was started in", TIMEOUT, async (t) => {
+  const directory = temporaryDirectory(t);
+  git(directory, "init", "--quiet", "--initial-branch=main");
+  write(directory, { file: "new" });
+  const { socket } = await startHost(t, directory, "info", GIT_ENVIRONMENT);
+  await confirmRegistration(socket);
+
+  sendCall(socket, 1, "gitStage", { directory: ".", paths: ["file"] });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 1, result: null });
+  sendCall(socket, 2, "gitCommit", { directory: ".", message: "change" });
+  let answer = await receiveMessage(socket);
+  while (!isHostResponse(answer)) {
+    answer = await receiveMessage(socket);
+  }
+  assert.deepEqual(answer, { jsonrpc: "2.0", id: 2, result: null });
+
+  assert.equal(git(directory, "show", "--format=%s", "--name-status"), "change\n\nA\tfile");
+});
+
+await test(
+  "interrupts a hanging commit after SIGTERM, waits for its hook, and starts no action that waited",
+  TIMEOUT,
+  async (t) => {
+    const directory = temporaryDirectory(t);
+    git(directory, "init", "--quiet", "--initial-branch=main");
+    write(directory, {
+      ".git/info/exclude": "api-key",
+      // Ends with the checkout, so that it can't outlive a test that failed.
+      ".git/hooks/pre-commit": `#!/bin/sh
+trap 'sleep 0.5; touch .git/cleaned-up; exit 1' INT
+touch .git/started
+while [ -d .git ]; do sleep 0.1; done
+`,
+      committed: "new",
+      waiting: "new",
+    });
+    chmodSync(join(directory, ".git/hooks/pre-commit"), 0o755);
+    git(directory, "add", "committed");
+    const { host, socket } = await startHost(t, directory, "info", GIT_ENVIRONMENT);
+    await confirmRegistration(socket);
+    sendCall(socket, 1, "gitCommit", { directory: ".", message: "change" });
+    while (!existsSync(join(directory, ".git/started"))) {
+      await delay(10, undefined, { signal: t.signal });
+    }
+    sendCall(socket, 2, "gitStage", { directory: ".", paths: ["waiting"] });
+    // The host answers these pings only after it has received the second call.
+    await assertNothingSent(socket);
+
+    host.kill("SIGTERM");
+    assert.equal((await receiveFrame(socket)).opcode, CLOSE);
+    socket.end();
+    assert.deepEqual(await once(host, "exit"), [0, null]);
+
+    assert(existsSync(join(directory, ".git/cleaned-up")), "The host didn't wait for the hook");
+    assert.deepEqual(git(directory, "status", "--porcelain", "--branch").split("\n"), [
+      "## No commits yet on main",
+      "A  committed",
+      "?? waiting",
+    ]);
+  },
+);
 
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));

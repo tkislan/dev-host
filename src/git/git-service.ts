@@ -2,8 +2,27 @@ import { Repository } from "@napi-rs/simple-git";
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { hasCode } from "../common/has-code.ts";
-import { FailedOperation } from "../connection/types.ts";
+import type { IHostService } from "../common/types.ts";
+import { FailedOperation, type IGitHandler } from "../connection/types.ts";
+import type {
+  GitBranchList,
+  GitChangeKind,
+  GitChanges,
+  GitCheckoutResult,
+  GitFileChange,
+  GitStashEntry,
+  GitStashList,
+} from "../protocol/host-response.schema.d.ts";
+import type {
+  GitCheckoutParams,
+  GitCommitParams,
+  GitDirectoryParams,
+  GitPathsParams,
+  GitStashParams,
+} from "../protocol/server-request.schema.d.ts";
 import {
+  BRANCH_LIST,
+  parseBranches,
   parseFilesInTheWay,
   parseStashList,
   parseStatus,
@@ -11,18 +30,6 @@ import {
   STASH_LIST,
   STATUS,
 } from "./git-output.ts";
-import type {
-  ChangeKind,
-  CheckoutParams,
-  CheckoutResult,
-  CommitParams,
-  DirectoryParams,
-  FileChange,
-  ListedChanges,
-  PathsParams,
-  StashEntry,
-  StashParams,
-} from "./types.ts";
 
 const TIMEOUT_EXIT_CODE = 124;
 // A hook that outlives git keeps git's output open, and `execFile` waits for that.
@@ -50,8 +57,9 @@ interface OpenRepository {
  * calls. A failed action rejects with a `FailedOperation`. When git refused it, the message is git's own, without the
  * user name and password in URLs.
  */
-export class GitService {
+export class GitService implements IGitHandler, IHostService {
   private readonly timeoutMs: number;
+  private readonly stop = new AbortController();
   private readonly turns = new Map<string, Promise<unknown>>();
 
   /** The limit applies to each git command, and an action can run several. */
@@ -59,22 +67,37 @@ export class GitService {
     this.timeoutMs = timeoutMs;
   }
 
+  activate(): void {}
+
+  /** Interrupts the running actions. `AppConnection` waits until they have ended. */
+  dispose(): void {
+    this.stop.abort();
+  }
+
   /** Doesn't wait for a running action, and can show a state in the middle of one. */
-  listChanges({ directory }: DirectoryParams): Promise<ListedChanges> {
+  listChanges({ directory }: GitDirectoryParams): Promise<GitChanges> {
     return withReason(() => this.readChanges(openRepository(directory).root));
   }
 
-  stage({ directory, paths }: PathsParams): Promise<null> {
+  /** Doesn't wait for a running action. */
+  listBranches({ directory }: GitDirectoryParams): Promise<GitBranchList> {
+    return withReason(async () => {
+      const { repository, root } = openRepository(directory);
+      return parseBranches(await this.git(root, ...BRANCH_LIST), repository.remotes());
+    });
+  }
+
+  stage({ directory, paths }: GitPathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
-      await this.git(root, "--literal-pathspecs", "add", "--", ...paths);
+      await this.git(root, "--literal-pathspecs", "add", "--", paths);
       return null;
     });
   }
 
-  unstage({ directory, paths }: PathsParams): Promise<null> {
+  unstage({ directory, paths }: GitPathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       // `git restore --staged` fails before the first commit.
-      await this.git(root, "--literal-pathspecs", "reset", "--quiet", "--", ...paths);
+      await this.git(root, "--literal-pathspecs", "reset", "--quiet", "--", paths);
       return null;
     });
   }
@@ -83,7 +106,7 @@ export class GitService {
    * Drops the unstaged changes for good, which deletes the files that `unstaged` has as `added`. A file that git
    * ignores afterwards stays, such as one that only an edited `.gitignore` made visible.
    */
-  reject({ directory, paths }: PathsParams): Promise<null> {
+  reject({ directory, paths }: GitPathsParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       const added = pathsOf((await this.readChanges(root)).unstaged, "added");
       const toRestore = paths.filter((path) => !added.has(path));
@@ -92,26 +115,18 @@ export class GitService {
       if (toRestore.length > 0) {
         // With `submodule.recurse`, git would also drop what is staged inside a submodule.
         const restore = ["restore", "--worktree", "--no-recurse-submodules"];
-        await this.git(root, "--literal-pathspecs", ...restore, "--", ...toRestore);
+        await this.git(root, "--literal-pathspecs", ...restore, "--", toRestore);
       }
       if (toDelete.length > 0) {
         // `git clean` skips files added with `git add --intent-to-add`.
-        await this.git(root, "update-index", "--force-remove", "--", ...toDelete);
-        await this.git(
-          root,
-          "--literal-pathspecs",
-          "clean",
-          "--force",
-          "--quiet",
-          "--",
-          ...toDelete,
-        );
+        await this.git(root, "update-index", "--force-remove", "--", toDelete);
+        await this.git(root, "--literal-pathspecs", "clean", "--force", "--quiet", "--", toDelete);
       }
       return null;
     });
   }
 
-  commit({ directory, message }: CommitParams): Promise<null> {
+  commit({ directory, message }: GitCommitParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, "commit", "--quiet", `--message=${message}`);
       return null;
@@ -119,7 +134,7 @@ export class GitService {
   }
 
   /** Fails when both the branch and its remote have new commits. */
-  pull({ directory }: DirectoryParams): Promise<null> {
+  pull({ directory }: GitDirectoryParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, ...PULL);
       return null;
@@ -127,7 +142,7 @@ export class GitService {
   }
 
   /** Pushes only the current branch, and publishes it when it has no upstream. */
-  push({ directory }: DirectoryParams): Promise<null> {
+  push({ directory }: GitDirectoryParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, ...PUSH);
       return null;
@@ -135,7 +150,7 @@ export class GitService {
   }
 
   /** Pulls, unless the branch is unpublished, and then pushes. */
-  sync({ directory }: DirectoryParams): Promise<null> {
+  sync({ directory }: GitDirectoryParams): Promise<null> {
     return this.inTurn(directory, async ({ repository, root }) => {
       if (!isUnpublished(repository)) {
         await this.git(root, ...PULL);
@@ -150,10 +165,10 @@ export class GitService {
    * because the branch would overwrite some of them, and `filesInTheWay` isn't given, nothing changes, and the result
    * lists those files. The call fails instead when their names take more than about 4 KB.
    */
-  checkout({ directory, branch, filesInTheWay }: CheckoutParams): Promise<CheckoutResult> {
+  checkout({ directory, branch, filesInTheWay }: GitCheckoutParams): Promise<GitCheckoutResult> {
     return this.inTurn(directory, async ({ root }) => {
       const result = await this.switchBranch(root, branch);
-      if (result.switched || filesInTheWay === undefined) {
+      if (result.outcome === "switched" || filesInTheWay === undefined) {
         return result;
       }
 
@@ -179,30 +194,29 @@ export class GitService {
       await this.git(root, ...SWITCH, "--", branch);
       // `git stash push` can succeed without making an entry, and the newest one is then the user's.
       if (filesInTheWay === "stash" || entry === undefined || entry.id === entryBefore?.id) {
-        return { switched: true };
+        return { outcome: "switched" };
       }
       if (filesInTheWay === "discard") {
         await this.git(root, "stash", "drop", await this.findEntry(root, entry.id));
-        return { switched: true };
+        return { outcome: "switched" };
       }
       try {
         await this.git(root, ...STASH, "pop", await this.findEntry(root, entry.id));
-        return { switched: true };
+        return { outcome: "switched" };
       } catch (error) {
         if (error instanceof FailedOperation) {
-          return { switched: true, mergeError: error.message };
+          return { outcome: "switched", mergeError: error.message };
         }
         throw error;
       }
     });
   }
 
-  /** The newest entry comes first. */
-  listStash({ directory }: DirectoryParams): Promise<StashEntry[]> {
-    return this.inTurn(directory, ({ root }) => this.readStash(root));
+  listStash({ directory }: GitDirectoryParams): Promise<GitStashList> {
+    return this.inTurn(directory, async ({ root }) => ({ entries: await this.readStash(root) }));
   }
 
-  dropStash({ directory, id }: StashParams): Promise<null> {
+  dropStash({ directory, id }: GitStashParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, "stash", "drop", await this.findEntry(root, id));
       return null;
@@ -213,21 +227,21 @@ export class GitService {
    * Merges the entry into the files and removes it. Conflicts are a failure too: the files have changed then. The entry
    * stays after each failure.
    */
-  restoreStash({ directory, id }: StashParams): Promise<null> {
+  restoreStash({ directory, id }: GitStashParams): Promise<null> {
     return this.inTurn(directory, async ({ root }) => {
       await this.git(root, ...STASH, "pop", await this.findEntry(root, id));
       return null;
     });
   }
 
-  private async readChanges(root: string): Promise<ListedChanges> {
+  private async readChanges(root: string): Promise<GitChanges> {
     return { root, ...parseStatus(await this.git(root, ...STATUS)) };
   }
 
-  private async switchBranch(root: string, branch: string): Promise<CheckoutResult> {
+  private async switchBranch(root: string, branch: string): Promise<GitCheckoutResult> {
     try {
       await this.git(root, ...SWITCH, "--", branch);
-      return { switched: true };
+      return { outcome: "switched" };
     } catch (error) {
       const inTheWay = error instanceof FailedOperation ? parseFilesInTheWay(error.message) : [];
       if (inTheWay.length === 0) {
@@ -237,7 +251,7 @@ export class GitService {
       if ((await this.git(root, "branch", "--show-current")).trim() === branch) {
         throw error;
       }
-      return { switched: false, inTheWay };
+      return { outcome: "blocked", inTheWay };
     }
   }
 
@@ -249,17 +263,22 @@ export class GitService {
     return `stash@{${index}}`;
   }
 
-  private async readStash(root: string): Promise<StashEntry[]> {
+  private async readStash(root: string): Promise<GitStashEntry[]> {
     return parseStashList(await this.git(root, ...STASH_LIST));
   }
 
-  private git(root: string, ...args: string[]): Promise<string> {
+  private async git(root: string, ...args: (string | string[])[]): Promise<string> {
+    const { signal } = this.stop;
+    if (signal.aborted) {
+      throw new FailedOperation("other", "The host is stopping");
+    }
     const seconds = this.timeoutMs / 1000;
     return new Promise((resolve, reject) => {
-      execFile(
+      let openOutputTimeout: NodeJS.Timeout | undefined;
+      const command = execFile(
         // `execFile`'s own limit stops only git and not its hooks, and SIGTERM makes some hooks lose unstaged changes.
         "timeout",
-        ["--signal=INT", String(seconds), "git", ...args],
+        ["--signal=INT", String(seconds), "git", ...args.flat()],
         {
           cwd: root,
           env: {
@@ -276,6 +295,8 @@ export class GitService {
           killSignal: "SIGINT",
         },
         (error, stdout, stderr) => {
+          signal.removeEventListener("abort", interrupt);
+          clearTimeout(openOutputTimeout);
           if (error === null) {
             resolve(stdout);
           } else if (error.code === TIMEOUT_EXIT_CODE) {
@@ -289,6 +310,16 @@ export class GitService {
           }
         },
       );
+
+      // `execFile`'s own `signal` option doesn't wait for the hooks, which then can't restore the user's changes.
+      function interrupt(): void {
+        command.kill("SIGINT");
+        openOutputTimeout = setTimeout(() => {
+          command.stdout?.destroy();
+          command.stderr?.destroy();
+        }, OPEN_OUTPUT_LIMIT_MS);
+      }
+      signal.addEventListener("abort", interrupt);
     });
   }
 
@@ -349,6 +380,6 @@ function isUnpublished(repository: Repository): boolean {
   }
 }
 
-function pathsOf(list: FileChange[], kind: ChangeKind): Set<string> {
+function pathsOf(list: GitFileChange[], kind: GitChangeKind): Set<string> {
   return new Set(list.filter(({ change }) => change === kind).map(({ path }) => path));
 }

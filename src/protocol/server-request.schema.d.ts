@@ -8,7 +8,8 @@
 /**
  * A JSON-RPC 2.0 call from the server to a host.
  *
- * A relative path in `params` starts at the folder the host was started in.
+ * A relative path in `params` starts at the folder the host was started in. The `paths` of a git call
+ * start at the checkout's root instead.
  */
 export type ServerRequest =
   | {
@@ -63,6 +64,84 @@ export type ServerRequest =
       jsonrpc: "2.0";
       method: "readSession";
       params: SessionParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitListChanges";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitListBranches";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitStage";
+      params: GitPathsParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitUnstage";
+      params: GitPathsParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitReject";
+      params: GitPathsParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitCommit";
+      params: GitCommitParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitPull";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitPush";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitSync";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitCheckout";
+      params: GitCheckoutParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitListStash";
+      params: GitDirectoryParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitDropStash";
+      params: GitStashParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "gitRestoreStash";
+      params: GitStashParams;
     };
 
 /**
@@ -103,6 +182,78 @@ export interface StartSessionParams {
 export interface SessionParams {
   /**
    * Pi's own ID of the session.
+   */
+  id: string;
+}
+/**
+ * Names a git checkout, in a call's `params` or a REST request's query or body.
+ */
+export interface GitDirectoryParams {
+  /**
+   * The call applies to the checkout at or above this folder.
+   */
+  directory: string;
+}
+/**
+ * Names files of a git checkout, in a call's `params` or a REST request's body.
+ */
+export interface GitPathsParams {
+  /**
+   * The call applies to the checkout at or above this folder.
+   */
+  directory: string;
+  /**
+   * Relative to the checkout's root. Never empty: without paths, some git commands apply to every file.
+   *
+   * @minItems 1
+   */
+  paths: [string, ...string[]];
+}
+/**
+ * The message of a new commit, in a call's `params` or a REST request's body.
+ */
+export interface GitCommitParams {
+  /**
+   * The call applies to the checkout at or above this folder.
+   */
+  directory: string;
+  message: string;
+}
+/**
+ * The branch to switch to, in a call's `params` or a REST request's body.
+ */
+export interface GitCheckoutParams {
+  /**
+   * A local branch, or one that git knows from a remote, without the remote's name.
+   */
+  branch: string;
+  /**
+   * The call applies to the checkout at or above this folder.
+   */
+  directory: string;
+  /**
+   * What to do with changed, new or ignored files that the branch would overwrite. Without it, they
+   * stop the checkout.
+   * - `stash`: puts them into the stash and leaves them there. It doesn't keep a `git rm --cached`, and
+   *   makes no entry when they have no other change.
+   * - `merge`: combines them with the branch's versions, and drops a staged version that differs from
+   *   the one on disk. Fails before the switch when one is staged as deleted or renamed.
+   * - `discard`: replaces them with the branch's versions. The changes are gone for good.
+   *
+   * When the call fails, the files can already be in the stash.
+   */
+  filesInTheWay?: "stash" | "merge" | "discard";
+}
+/**
+ * Names an entry of git's stash, in a call's `params` or a REST request's query or body.
+ */
+export interface GitStashParams {
+  /**
+   * The call applies to the checkout at or above this folder.
+   */
+  directory: string;
+  /**
+   * The `id` of a `GitStashEntry`.
    */
   id: string;
 }
