@@ -146,18 +146,22 @@ await test(
       "third",
       "assistant",
     ]);
+    assert.equal(hold.reached(), 1);
   },
 );
 
 await test(
-  "continues a session only when it has ended, for a prompt that is sent while its run is ending",
+  "continues a session only when it has ended, and once, for two prompts that are sent while its run is ending",
   TIMEOUT,
   async () => {
     const hold = holdSessionsAt("agent_settled");
     const { id } = await sessions.startSession({ prompt: "first" });
     await waitFor(() => hold.reached() === 1, "the run to end");
 
-    const sent = sessions.sendPrompt({ id, prompt: `run ${WAIT_FOR_GO}` });
+    const sent = Promise.all([
+      sessions.sendPrompt({ id, prompt: `run ${WAIT_FOR_GO}` }),
+      sessions.sendPrompt({ id, prompt: "third" }),
+    ]);
     hold.release();
     await sent;
 
@@ -169,6 +173,8 @@ await test(
       `run ${WAIT_FOR_GO}`,
       "assistant",
       "toolResult",
+      "assistant",
+      "third",
       "assistant",
     ]);
   },
