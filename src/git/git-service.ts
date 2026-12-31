@@ -278,7 +278,7 @@ export class GitService implements IGitHandler, IHostService {
   private async git(root: string, ...args: (string | string[])[]): Promise<string> {
     const { signal } = this.stop;
     if (signal.aborted) {
-      throw new FailedOperation("other", "The host is stopping");
+      throw new FailedOperation("hostStopping", "The host is stopping");
     }
     const seconds = this.timeoutMs / 1000;
     return new Promise((resolve, reject) => {
@@ -304,7 +304,7 @@ export class GitService implements IGitHandler, IHostService {
           if (error === null) {
             resolve(stdout);
           } else if (error.code === TIMEOUT_EXIT_CODE) {
-            reject(new FailedOperation("other", `git didn't finish within ${seconds} seconds`));
+            reject(new FailedOperation("timedOut", `git didn't finish within ${seconds} seconds`));
           } else {
             // Git prints conflicts and "nothing to commit" on stdout. A code that is a string is Node's own error.
             const output = typeof error.code === "string" ? "" : `${stderr}${stdout}`.trim();

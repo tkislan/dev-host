@@ -214,6 +214,36 @@
       ]
     },
     {
+      "description": "Answered with `null` once Pi has queued the prompt or started a run with it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "sendPrompt"
+        },
+        "params": {
+          "$ref": "#/$defs/SendPromptParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
+    },
+    {
       "description": "Answered with a `SessionList`.",
       "type": "object",
       "properties": {
@@ -791,6 +821,23 @@
         "recursive"
       ]
     },
+    "SendPromptParams": {
+      "description": "The `params` of a `sendPrompt` call.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session, which can have ended.",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ]
+    },
     "SessionParams": {
       "description": "The `params` of a `readSession` call.",
       "type": "object",
@@ -805,7 +852,7 @@
       ]
     },
     "StartSessionParams": {
-      "description": "The prompt of a new session, in a call's `params` or a REST request's body.",
+      "description": "A prompt, as the `params` of a `startSession` call or the body of a REST request.",
       "type": "object",
       "properties": {
         "prompt": {

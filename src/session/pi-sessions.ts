@@ -7,7 +7,11 @@ import type {
   SessionTranscript,
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
-import type { SessionParams, StartSessionParams } from "../protocol/server-request.schema.d.ts";
+import type {
+  SendPromptParams,
+  SessionParams,
+  StartSessionParams,
+} from "../protocol/server-request.schema.d.ts";
 import { toTranscript } from "./transcript.ts";
 import type { ISession, ISessionFactory } from "./types.ts";
 
@@ -34,23 +38,14 @@ export class PiSessions implements ISessionsHandler, IHostService {
   }
 
   async startSession({ prompt }: StartSessionParams): Promise<StartedSession> {
-    if (this.disposed) {
-      throw new FailedOperation("other", "The host is stopping");
-    }
-    const session = this.factory.create({
-      directory: this.directory,
-      prompt,
-      onEnded: (ended) => {
-        this.sessions.delete(ended.id);
-      },
-    });
-    this.sessions.set(session.id, session);
-    try {
-      await session.start();
-    } catch (error) {
-      throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
-    }
-    return { id: session.id };
+    this.refuseWhileStopping();
+    return { id: await this.startOrContinue(prompt) };
+  }
+
+  async sendPrompt({ id, prompt }: SendPromptParams): Promise<null> {
+    const timeout = AbortSignal.timeout(this.config.host.promptWaitLimitMs);
+    await this.sendOrContinue(id, prompt, timeout);
+    return null;
   }
 
   async listSessions(): Promise<SessionList> {
@@ -79,21 +74,62 @@ export class PiSessions implements ISessionsHandler, IHostService {
   async readSession({ id }: SessionParams): Promise<SessionTranscript> {
     const session = this.sessions.get(id);
     if (session?.state === "running") {
-      return { running: true, entries: toTranscript(session.entries()) };
+      const entries = toTranscript(session.entries());
+      return { running: true, entries, queued: session.queued() };
     }
-    const stored = openStoredSession(this.directory, id, this.config.pi.sessionDirectory);
-    return { running: false, entries: toTranscript(stored.getBranch()) };
+    const stored = SessionManager.open(this.findStored(id));
+    return { running: false, entries: toTranscript(stored.getBranch()), queued: [] };
+  }
+
+  private refuseWhileStopping(): void {
+    if (this.disposed) {
+      throw new FailedOperation("hostStopping", "The host is stopping");
+    }
+  }
+
+  private async sendOrContinue(id: string, prompt: string, timeout: AbortSignal): Promise<void> {
+    this.refuseWhileStopping();
+    if (timeout.aborted) {
+      const seconds = this.config.host.promptWaitLimitMs / 1000;
+      const message = `The session wasn't ready within ${seconds} seconds, so the prompt wasn't sent`;
+      throw new FailedOperation("timedOut", message);
+    }
+    const session = this.sessions.get(id);
+    if (session === undefined) {
+      await this.startOrContinue(prompt, id);
+    } else if (!(await reportRefusal(session.send(prompt, timeout)))) {
+      // If the session has ended, another prompt may have continued it since.
+      await this.sendOrContinue(id, prompt, timeout);
+    }
+  }
+
+  private async startOrContinue(prompt: string, storedId?: string): Promise<string> {
+    const session = this.factory.create({
+      directory: this.directory,
+      prompt,
+      storedPath: storedId === undefined ? undefined : this.findStored(storedId),
+      onEnded: (ended) => {
+        this.sessions.delete(ended.id);
+      },
+    });
+    this.sessions.set(session.id, session);
+    await reportRefusal(session.start());
+    return session.id;
+  }
+
+  private findStored(id: string): string {
+    const path = SessionManager.findById(this.directory, id, this.config.pi.sessionDirectory);
+    if (path === undefined) {
+      throw new FailedOperation("notFound", `There is no session ${id}`);
+    }
+    return path;
   }
 }
 
-function openStoredSession(
-  directory: string,
-  id: string,
-  sessionDirectory: string | undefined,
-): SessionManager {
-  const path = SessionManager.findById(directory, id, sessionDirectory);
-  if (path === undefined) {
-    throw new FailedOperation("notFound", `There is no session ${id}`);
+async function reportRefusal<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
   }
-  return SessionManager.open(path);
 }

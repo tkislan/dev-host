@@ -105,3 +105,29 @@ Tried on 2026-12-26 with Pi 1.12.0 on Node 22.19.0 and 26.15.0, through the SDK,
   `errorMessage`, and in the result of an extension's tool: it stores what it gets. `JSON.stringify` writes the half as
   an escape such as `\ud83d`, which the app's parser refuses, so the host replaces it in every text it sends. Where the
   built-in `bash`, `read` and `grep` cut a long line of emoji, no emoji was cut in two.
+
+Tried on 2026-12-30 with Pi 1.12.0 on Node 26.15.1, through the SDK, with [the fake model](pi-with-a-fake-model.md),
+unless a point says that it was read in `dist/core/`:
+
+- **`prompt()` queues or starts a run, depending on whether one is active.** With `streamingBehavior: "followUp"`, a
+  prompt sent during a run waits until the agent has finished, and `preflightResult` is called with `queued`. The
+  `prompt()` call of a queued prompt finishes at once. Without `streamingBehavior`, it rejects during a run.
+- **Waiting prompts run inside the active run**, one after the other. The `prompt()` call that started the run finishes
+  after the last of them.
+- **`getFollowUpMessages()` has the texts that wait**, only in memory. Pi stores a prompt when its turn comes.
+- **After `abort()`, waiting prompts don't run, but stay in the queue.** They ran after the next prompt of the same
+  session object. The host disposes the runtime after `abort()`, so there they never run.
+- **`isStreaming` is `false` once the run is ending**, which is before the extensions' `agent_settled` handlers run.
+  While they ran, `prompt()` returned at once without calling `preflightResult`, and Pi ran the prompt after them. So
+  the host looks at `isStreaming` before it gives Pi a prompt.
+- **An extension can start a run before the host's first prompt**, with `pi.sendUserMessage()` in its `session_start`
+  handler. The first prompt is then queued as well, and its `prompt()` call finishes long before its answer.
+  `waitForIdle()` finishes after the run. If that run fails, Pi reports the error to its extensions and not to the host.
+- **`steer()` and `followUp()` expand prompt templates**, and `prompt()` with `expandPromptTemplates: false` doesn't.
+  They also expand skill commands, and throw for the command of an extension (read).
+- **`SessionManager.open(path, sessionDirectory, folder)` continues a stored session** under the same ID, in the same
+  file, and with its model, also when that isn't the default one. Without `folder`, the manager keeps the folder that
+  the file names, and `createAgentSessionRuntime()` refuses the session when that folder is gone (read).
+- **Pi writes to a continued session's file only after `started`.** When it can't, `prompt()` rejects, which ends the
+  host. So the host checks first that it can write to the file. A file in an older format or without a final newline is
+  an exception: `SessionManager.open()` already writes to it, and throws when it can't, which ends the host too.

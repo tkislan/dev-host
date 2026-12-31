@@ -20,6 +20,7 @@ import type {
   GitStashParams,
   PathParams,
   RecursiveParams,
+  SendPromptParams,
   SessionParams,
   StartSessionParams,
   WriteFileParams,
@@ -58,6 +59,8 @@ export const IFilesHandler = Symbol("IFilesHandler");
 export interface ISessionsHandler {
   /** Finishes once Pi has accepted the prompt. */
   startSession(params: StartSessionParams): Promise<StartedSession>;
+  /** Finishes once Pi has queued the prompt or started a run with it. Continues a session that has ended. */
+  sendPrompt(params: SendPromptParams): Promise<null>;
   listSessions(): Promise<SessionList>;
   readSession(params: SessionParams): Promise<SessionTranscript>;
 }

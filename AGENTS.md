@@ -96,7 +96,8 @@ ahead of it.
   every command.
 - Read the host's environment variables only in `src/config/`, and inject `IConfig` where a setting is needed
   ([0017](docs/adr/0017-read-the-environment-in-one-config-service.md)). Add a new setting to the object in
-  `readConfig`, with a function from `parse-env.ts`, to `fakeConfig`, and to `README.md`.
+  `readConfig`, with a function from `parse-env.ts`, to `fakeConfig`, and to `README.md`. One that only
+  tests change, such as `promptWaitLimitMs`, has a fixed value in `readConfig` instead of a variable.
 - A prompt sent while a session is running needs `steer` or `followUp`; `prompt()` rejects one without that
   choice. Wait for `agent_settled`, not `agent_end`, to know that Pi won't continue on its own.
 
