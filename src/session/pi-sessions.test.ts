@@ -187,7 +187,7 @@ await test(
   async () => {
     const { id } = await sessions.startSession({ prompt: "first" });
     await readFinished(id);
-    sessions = createSessions(undefined, 100);
+    sessions = createSessions({ host: { promptWaitLimitMs: 100 } });
     const hold = holdSessionsAt("session_start");
     const continued = sessions.sendPrompt({ id, prompt: "second" });
 
@@ -491,11 +491,11 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   assert(existsSync(marker));
 });
 
-function createSessions(overrides?: ConfigOverrides, waitLimitMs?: number): PiSessions {
+function createSessions(overrides?: ConfigOverrides): PiSessions {
   const config = fakeConfig(overrides);
   const host = new Container({ defaultScope: "Singleton" });
   host.bind<IConfig>(IConfig).toConstantValue(config);
-  return new PiSessions(folder, new SessionFactory(host, sessionModules), config, waitLimitMs);
+  return new PiSessions(folder, new SessionFactory(host, sessionModules), config);
 }
 
 /**

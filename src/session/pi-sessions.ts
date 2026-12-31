@@ -21,16 +21,13 @@ export class PiSessions implements ISessionsHandler, IHostService {
   private readonly directory: string;
   private readonly factory: ISessionFactory;
   private readonly config: IConfig;
-  private readonly waitLimitMs: number;
   private readonly sessions = new Map<string, ISession>();
   private disposed = false;
 
-  // The app gives up on a call after 60 seconds, and then can't tell whether the prompt arrived.
-  constructor(directory: string, factory: ISessionFactory, config: IConfig, waitLimitMs = 50_000) {
+  constructor(directory: string, factory: ISessionFactory, config: IConfig) {
     this.directory = directory;
     this.factory = factory;
     this.config = config;
-    this.waitLimitMs = waitLimitMs;
   }
 
   activate(): void {}
@@ -46,7 +43,8 @@ export class PiSessions implements ISessionsHandler, IHostService {
   }
 
   async sendPrompt({ id, prompt }: SendPromptParams): Promise<null> {
-    await this.sendOrContinue(id, prompt, AbortSignal.timeout(this.waitLimitMs));
+    const timeout = AbortSignal.timeout(this.config.host.promptWaitLimitMs);
+    await this.sendOrContinue(id, prompt, timeout);
     return null;
   }
 
@@ -92,7 +90,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
   private async sendOrContinue(id: string, prompt: string, timeout: AbortSignal): Promise<void> {
     this.refuseWhileStopping();
     if (timeout.aborted) {
-      const seconds = this.waitLimitMs / 1000;
+      const seconds = this.config.host.promptWaitLimitMs / 1000;
       const message = `The session wasn't ready within ${seconds} seconds, so the prompt wasn't sent`;
       throw new FailedOperation("timedOut", message);
     }

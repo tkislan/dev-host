@@ -11,7 +11,7 @@ export function fakeConfig(overrides: ConfigOverrides = {}): IConfig {
       apiKey: "key-1",
       ...overrides.missionControl,
     },
-    host: { name: "build-box", logLevel: "info", ...overrides.host },
+    host: { name: "build-box", logLevel: "info", promptWaitLimitMs: 50_000, ...overrides.host },
     pi: { sessionDirectory: undefined, ...overrides.pi },
   };
 }

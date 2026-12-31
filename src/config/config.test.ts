@@ -21,7 +21,7 @@ afterEach(() => rmSync(directory, { recursive: true }));
 await test("needs only the app's address and the key", () => {
   assert.deepEqual(readConfig(required, "machine-1"), {
     missionControl: { url: new URL("wss://app.example"), apiKey: "key-1" },
-    host: { name: "machine-1", logLevel: "info" },
+    host: { name: "machine-1", logLevel: "info", promptWaitLimitMs: 50_000 },
     pi: { sessionDirectory: undefined },
   });
 });
@@ -36,7 +36,7 @@ await test("takes the other settings from their variables", () => {
 
   const { host, pi } = readConfig(environment, "machine-1");
 
-  assert.deepEqual(host, { name: "build-box", logLevel: "warn" });
+  assert.deepEqual(host, { name: "build-box", logLevel: "warn", promptWaitLimitMs: 50_000 });
   assert.deepEqual(pi, { sessionDirectory: "/sessions" });
 });
 
