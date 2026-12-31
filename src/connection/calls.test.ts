@@ -11,7 +11,7 @@ import hostResponseSchema from "../../protocol/host-response.schema.json" with {
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
 import { FileService } from "../files/file-service.ts";
-import type { HostResponse } from "../protocol/host-response.schema.d.ts";
+import type { HostResponse, PullRequest } from "../protocol/host-response.schema.d.ts";
 import { createConnectionContainer } from "./connection-test-container.ts";
 import {
   accept,
@@ -28,8 +28,14 @@ import {
 } from "./fake-app.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeGitHandler } from "./fake-git-handler.ts";
+import { fakeGitHubHandler } from "./fake-github-handler.ts";
 import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
-import { FailedOperation, type IFilesHandler, type IGitHandler } from "./types.ts";
+import {
+  FailedOperation,
+  type IFilesHandler,
+  type IGitHandler,
+  type IGitHubHandler,
+} from "./types.ts";
 
 const TIMEOUT = { timeout: 10_000 };
 const LARGEST_ID = 4_294_967_295;
@@ -154,6 +160,29 @@ await test("carries out each git call with the function of its own name", TIMEOU
   }
 });
 
+await test("answers with a pull request, and with null without one", TIMEOUT, async (t) => {
+  const github = fakeGitHubHandler();
+  const { mock } = t.mock.method(github, "readPullRequest");
+  const { socket } = await startRegistered(t, fakeFilesHandler(), fakeGitHandler(), github);
+  const pullRequest: PullRequest = {
+    number: 7,
+    url: "https://github.com/owner/repository/pull/7",
+    state: "open",
+    additions: 120,
+    deletions: 30,
+    changedFiles: 4,
+    review: null,
+  };
+  mock.mockImplementationOnce(async () => pullRequest);
+
+  sendCall(socket, 1, "readPullRequest", { directory: "folder" });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 1, result: pullRequest });
+  assert.deepEqual(mock.calls[0]?.arguments, [{ directory: "folder" }]);
+
+  sendCall(socket, 2, "readPullRequest", { directory: "folder" });
+  assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: null });
+});
+
 await test("answers tooLarge instead of an answer above 4 MiB", TIMEOUT, async (t) => {
   const { socket } = await startRegistered(
     t,
@@ -245,6 +274,7 @@ async function startRegistered(
   t: TestContext,
   files: IFilesHandler,
   git: IGitHandler = fakeGitHandler(),
+  github: IGitHubHandler = fakeGitHubHandler(),
 ) {
   const container = createConnectionContainer(
     app.url,
@@ -253,6 +283,7 @@ async function startRegistered(
     files,
     fakeSessionsHandler(),
     git,
+    github,
   );
   const services = startServices(container);
   t.after(() => services.dispose(), TIMEOUT);

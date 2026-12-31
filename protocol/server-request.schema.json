@@ -658,6 +658,36 @@
         "id",
         "params"
       ]
+    },
+    {
+      "description": "Answered with a `PullRequest`, or with `null` when the host can't get one.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "readPullRequest"
+        },
+        "params": {
+          "$ref": "#/$defs/GitDirectoryParams"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "id",
+        "params"
+      ]
     }
   ],
   "$defs": {

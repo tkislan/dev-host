@@ -72,6 +72,9 @@
               "$ref": "#/$defs/GitStashList"
             },
             {
+              "$ref": "#/$defs/PullRequest"
+            },
+            {
               "type": "null"
             }
           ]
@@ -382,6 +385,75 @@
       },
       "required": [
         "entries"
+      ]
+    },
+    "PullRequest": {
+      "description": "The pull request of a checkout's current branch, found by the branch's name.\n\nIt is the open one, or else the newest merged or closed one, which can be from an earlier branch with\nthat name.",
+      "type": "object",
+      "properties": {
+        "additions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "changedFiles": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "number": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "review": {
+          "description": "Null when GitHub gives no review decision, even if someone approved.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequestReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PullRequestState"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "url",
+        "state",
+        "additions",
+        "deletions",
+        "changedFiles",
+        "review"
+      ]
+    },
+    "PullRequestReview": {
+      "type": "string",
+      "enum": [
+        "approved",
+        "changesRequested",
+        "required"
+      ]
+    },
+    "PullRequestState": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "open",
+        "merged",
+        "closed"
       ]
     },
     "ReadFileResult": {

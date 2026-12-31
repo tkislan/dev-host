@@ -59,7 +59,7 @@ await test(
 );
 
 await test(
-  "sends the checkout's git status, lists the folder it was started in, and exits with code 0 after SIGTERM",
+  "sends the checkout's git status, lists the folder it was started in, finds no pull request, and exits with code 0 after SIGTERM",
   TIMEOUT,
   async (t) => {
     const directory = temporaryDirectory(t);
@@ -78,6 +78,8 @@ await test(
         ],
       },
     });
+    sendCall(socket, 2, "readPullRequest", { directory: "." });
+    assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: null });
 
     host.kill("SIGTERM");
     assert.equal((await receiveFrame(socket)).opcode, CLOSE);

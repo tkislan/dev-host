@@ -22,6 +22,7 @@ import {
 } from "./fake-app.ts";
 import { fakeFilesHandler } from "./fake-files-handler.ts";
 import { fakeGitHandler } from "./fake-git-handler.ts";
+import { fakeGitHubHandler } from "./fake-github-handler.ts";
 import { fakeSessionsHandler } from "./fake-sessions-handler.ts";
 import { IAppConnection } from "./types.ts";
 
@@ -145,6 +146,7 @@ function startConnection(logger: ILogger, registrationTimeoutMs: number) {
     fakeFilesHandler(),
     fakeSessionsHandler(),
     fakeGitHandler(),
+    fakeGitHubHandler(),
   );
   const connection = container.get<IAppConnection>(IAppConnection);
   return { connection, services: startServices(container) };

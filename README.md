@@ -5,7 +5,8 @@ Runs [Pi](https://pi.dev) sessions headless on a machine, controlled from
 commit of the git checkout it was started in, and the app lists the machine as online. The app can start a Pi session in
 that folder with a prompt, list the folder's sessions, and read what was said and done in each. It can also list, read,
 write and delete files and directories on the machine, and change its git checkouts: stage, reject and commit files,
-pull, push, switch branches, and use git's stash.
+pull, push, switch branches, and use git's stash. For a checkout's current branch, it can read the pull request on
+GitHub.
 
 ## Start it
 
@@ -23,7 +24,8 @@ Paste the key, press Enter and Ctrl-D, and install the dependencies, in this rep
 npm ci --omit=dev
 ```
 
-The git actions need git 2.37 or later, and `timeout` from coreutils, which macOS doesn't have.
+The git actions need git 2.37 or later, and `timeout` from coreutils, which macOS doesn't have. Reading a pull request
+needs GitHub's command line tool [`gh`](https://cli.github.com), installed, and signed in to GitHub by the host's user.
 
 Sessions use the model provider, the default model, the extensions and most other settings that Pi has on the machine.
 Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. Pi's variables `PI_CODING_AGENT_DIR` and

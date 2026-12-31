@@ -10,6 +10,7 @@ import type {
   IConnectionOptions,
   IFilesHandler,
   IGitHandler,
+  IGitHubHandler,
   ISessionsHandler,
 } from "./types.ts";
 
@@ -27,6 +28,7 @@ export class AppConnection implements IAppConnection, IHostService {
   private readonly files: IFilesHandler;
   private readonly sessions: ISessionsHandler;
   private readonly git: IGitHandler;
+  private readonly github: IGitHubHandler;
   private readonly stop = new AbortController();
   private readonly answering = new Set<Promise<unknown>>();
   private registeredSocket: WebSocket | undefined;
@@ -39,6 +41,7 @@ export class AppConnection implements IAppConnection, IHostService {
     files: IFilesHandler,
     sessions: ISessionsHandler,
     git: IGitHandler,
+    github: IGitHubHandler,
   ) {
     this.config = config;
     this.options = options;
@@ -46,6 +49,7 @@ export class AppConnection implements IAppConnection, IHostService {
     this.files = files;
     this.sessions = sessions;
     this.git = git;
+    this.github = github;
   }
 
   activate(): void {
@@ -81,7 +85,7 @@ export class AppConnection implements IAppConnection, IHostService {
         onRegistered: () => {
           this.registeredSocket = socket;
           socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.files, this.sessions, this.git, data)),
+            this.track(answerCall(socket, this.files, this.sessions, this.git, this.github, data)),
           );
           this.events.emit("registered");
         },

@@ -7,6 +7,7 @@ import type {
   GitChanges,
   GitCheckoutResult,
   GitStashList,
+  PullRequest,
   ReadFileResult,
   SessionList,
   SessionTranscript,
@@ -80,6 +81,13 @@ export interface IGitHandler {
   restoreStash(params: GitStashParams): Promise<null>;
 }
 export const IGitHandler = Symbol("IGitHandler");
+
+/** Its functions fail as those of `IFilesHandler` do. */
+export interface IGitHubHandler {
+  /** Finishes with null when there is no pull request, or none can be read. */
+  readPullRequest(params: GitDirectoryParams): Promise<PullRequest | null>;
+}
+export const IGitHubHandler = Symbol("IGitHubHandler");
 
 export interface IAppConnection {
   /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */

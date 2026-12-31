@@ -142,6 +142,12 @@ export type ServerRequest =
       jsonrpc: "2.0";
       method: "gitRestoreStash";
       params: GitStashParams;
+    }
+  | {
+      id: number;
+      jsonrpc: "2.0";
+      method: "readPullRequest";
+      params: GitDirectoryParams;
     };
 
 /**

@@ -3,9 +3,10 @@ import { promisify } from "node:util";
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
 import type { ILogger } from "../common/types.ts";
+import type { IGitHubHandler } from "../connection/types.ts";
 import { CLEARED_GIT_VARIABLES } from "../git/git-service.ts";
+import type { PullRequest } from "../protocol/host-response.schema.d.ts";
 import type { GitDirectoryParams } from "../protocol/server-request.schema.d.ts";
-import type { PullRequest } from "./types.ts";
 
 const TIMEOUT_MS = 30_000;
 
@@ -34,7 +35,7 @@ const VIEW = ["pr", "view", "--json", Object.keys(outputSchema.properties).join(
 
 const execFileAsync = promisify(execFile);
 
-export class GitHubService {
+export class GitHubService implements IGitHubHandler {
   private readonly logger: ILogger;
 
   constructor(logger: ILogger) {

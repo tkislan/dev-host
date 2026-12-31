@@ -30,6 +30,7 @@ export type HostResponse =
         | GitBranchList
         | GitCheckoutResult
         | GitStashList
+        | PullRequest
         | null;
     };
 /**
@@ -107,6 +108,8 @@ export type GitCheckoutResult =
       inTheWay: string[];
       outcome: "blocked";
     };
+export type PullRequestReview = "approved" | "changesRequested" | "required";
+export type PullRequestState = "draft" | "open" | "merged" | "closed";
 
 /**
  * The JSON-RPC error object of a failed call.
@@ -241,4 +244,22 @@ export interface GitStashEntry {
    */
   description: string;
   id: string;
+}
+/**
+ * The pull request of a checkout's current branch, found by the branch's name.
+ *
+ * It is the open one, or else the newest merged or closed one, which can be from an earlier branch with
+ * that name.
+ */
+export interface PullRequest {
+  additions: number;
+  changedFiles: number;
+  deletions: number;
+  number: number;
+  /**
+   * Null when GitHub gives no review decision, even if someone approved.
+   */
+  review: PullRequestReview | null;
+  state: PullRequestState;
+  url: string;
 }

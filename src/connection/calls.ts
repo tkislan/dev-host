@@ -6,6 +6,7 @@ import type {
   GitCheckoutResult,
   GitStashList,
   HostResponse,
+  PullRequest,
   ReadFileResult,
   SessionList,
   SessionTranscript,
@@ -17,6 +18,7 @@ import {
   FailedOperation,
   type IFilesHandler,
   type IGitHandler,
+  type IGitHubHandler,
   type ISessionsHandler,
 } from "./types.ts";
 
@@ -34,13 +36,14 @@ export async function answerCall(
   files: IFilesHandler,
   sessions: ISessionsHandler,
   git: IGitHandler,
+  github: IGitHubHandler,
   data: unknown,
 ): Promise<void> {
   const call = typeof data === "string" ? parseCall(data) : undefined;
   if (call === undefined) {
     return;
   }
-  let text = JSON.stringify(await respond(files, sessions, git, call), toWellFormed);
+  let text = JSON.stringify(await respond(files, sessions, git, github, call), toWellFormed);
   if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) {
     text = JSON.stringify(failure(call.id, "tooLarge", "The answer is above 4 MiB"));
   }
@@ -56,6 +59,7 @@ async function respond(
   files: IFilesHandler,
   sessions: ISessionsHandler,
   git: IGitHandler,
+  github: IGitHubHandler,
   { id, request }: IncomingCall,
 ): Promise<HostResponse> {
   if (request === undefined) {
@@ -63,7 +67,7 @@ async function respond(
     return { jsonrpc: "2.0", id, error: { code: UNKNOWN_CALL_CODE, message } };
   }
   try {
-    return { jsonrpc: "2.0", id, result: await carryOut(files, sessions, git, request) };
+    return { jsonrpc: "2.0", id, result: await carryOut(files, sessions, git, github, request) };
   } catch (error) {
     if (!(error instanceof FailedOperation)) {
       throw error;
@@ -80,6 +84,7 @@ function carryOut(
   files: IFilesHandler,
   sessions: ISessionsHandler,
   git: IGitHandler,
+  github: IGitHubHandler,
   request: ServerRequest,
 ): Promise<
   | DirectoryListing
@@ -91,6 +96,7 @@ function carryOut(
   | GitBranchList
   | GitCheckoutResult
   | GitStashList
+  | PullRequest
   | null
 > {
   switch (request.method) {
@@ -138,6 +144,8 @@ function carryOut(
       return git.dropStash(request.params);
     case "gitRestoreStash":
       return git.restoreStash(request.params);
+    case "readPullRequest":
+      return github.readPullRequest(request.params);
     default:
       request satisfies never;
       throw new FailedOperation("other", "Unknown request method");
