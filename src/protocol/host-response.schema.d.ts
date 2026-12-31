@@ -37,7 +37,15 @@ export type HostResponse =
  * The `data` of a failed operation's error.
  */
 export type FailureReason =
-  "notFound" | "alreadyExists" | "notEmpty" | "wrongType" | "permissionDenied" | "tooLarge" | "other";
+  | "notFound"
+  | "alreadyExists"
+  | "notEmpty"
+  | "wrongType"
+  | "permissionDenied"
+  | "tooLarge"
+  | "hostStopping"
+  | "timedOut"
+  | "other";
 /**
  * What a directory entry is, without following a symlink.
  */
@@ -191,6 +199,10 @@ export interface SessionTranscript {
    * The oldest first.
    */
   entries: TranscriptEntry[];
+  /**
+   * The prompts that wait until the agent has finished, the next one first.
+   */
+  queued: string[];
   /**
    * Whether the host itself is running the session.
    */

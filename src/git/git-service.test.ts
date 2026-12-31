@@ -610,7 +610,7 @@ await test(
     changeStagedAndUnstaged();
 
     const stopped = assert.rejects(service.commit({ directory: checkout, message: "change" }), {
-      reason: "other",
+      reason: "timedOut",
       message: "git didn't finish within 1 seconds",
     });
     await service.stage({ directory: worktree, paths: ["unstaged"] });

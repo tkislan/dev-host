@@ -6,6 +6,8 @@ const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 const API_KEY_REGEX = /^[\x21-\x7e]+$/;
 // The app refuses any other name.
 const HOST_NAME_REGEX = /^[a-z0-9_-]+$/;
+// The app gives up on a call after 60 seconds, and then can't tell whether the prompt arrived.
+const PROMPT_WAIT_LIMIT_MS: number = 50_000;
 
 export type IConfig = ReturnType<typeof readConfig>;
 export const IConfig = Symbol("IConfig");
@@ -20,6 +22,7 @@ export function readConfig(environment: NodeJS.ProcessEnv, hostname: string) {
     host: {
       name: parseHostNameEnv(environment, "DEV_HOST_NAME", hostname),
       logLevel: parseEnumEnv(environment, "DEV_HOST_LOG_LEVEL", LOG_LEVELS, { default: "info" }),
+      promptWaitLimitMs: PROMPT_WAIT_LIMIT_MS,
     },
     pi: {
       sessionDirectory: parseStringEnv(environment, "PI_CODING_AGENT_SESSION_DIR", {
