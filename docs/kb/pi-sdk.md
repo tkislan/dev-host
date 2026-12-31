@@ -129,4 +129,5 @@ unless a point says that it was read in `dist/core/`:
   file, and with its model, also when that isn't the default one. Without `folder`, the manager keeps the folder that
   the file names, and `createAgentSessionRuntime()` refuses the session when that folder is gone (read).
 - **Pi writes to a continued session's file only after `started`.** When it can't, `prompt()` rejects, which ends the
-  host. So the host checks first that it can write to the file.
+  host. So the host checks first that it can write to the file. A file in an older format or without a final newline is
+  an exception: `SessionManager.open()` already writes to it, and throws when it can't, which ends the host too.
