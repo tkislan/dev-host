@@ -38,18 +38,19 @@ export class PiSessions implements ISessionsHandler, IHostService {
   }
 
   async startSession({ prompt }: StartSessionParams): Promise<StartedSession> {
+    this.refuseWhileStopping();
     return { id: await this.startOrContinue(prompt) };
   }
 
   async sendPrompt({ id, prompt }: SendPromptParams): Promise<null> {
-    let session = this.sessions.get(id);
-    while (session !== undefined && !this.disposed) {
-      if (await reportRefusal(session.send(prompt))) {
-        return null;
-      }
-      session = this.sessions.get(id);
+    this.refuseWhileStopping();
+    const session = this.sessions.get(id);
+    if (session === undefined) {
+      await this.startOrContinue(prompt, id);
+    } else if (!(await reportRefusal(session.send(prompt)))) {
+      // The session ended without the prompt, and another prompt may have continued it since.
+      await this.sendPrompt({ id, prompt });
     }
-    await this.startOrContinue(prompt, id);
     return null;
   }
 
@@ -86,10 +87,13 @@ export class PiSessions implements ISessionsHandler, IHostService {
     return { running: false, entries: toTranscript(stored.getBranch()), queued: [] };
   }
 
-  private async startOrContinue(prompt: string, storedId?: string): Promise<string> {
+  private refuseWhileStopping(): void {
     if (this.disposed) {
-      throw new FailedOperation("other", "The host is stopping");
+      throw new FailedOperation("hostStopping", "The host is stopping");
     }
+  }
+
+  private async startOrContinue(prompt: string, storedId?: string): Promise<string> {
     const session = this.factory.create({
       directory: this.directory,
       prompt,

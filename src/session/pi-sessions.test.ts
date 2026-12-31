@@ -379,8 +379,7 @@ await test(
     const stopped = sessions.dispose();
 
     await assert.rejects(sessions.sendPrompt({ id, prompt: "late" }), {
-      reason: "other",
-      message: "The host is stopping",
+      reason: "hostStopping",
     });
     await stopped;
     assert.deepEqual(await readConversation(id), [
@@ -396,8 +395,7 @@ await test("refuses a session that is asked for while the host stops", TIMEOUT, 
   const stopped = sessions.dispose();
 
   await assert.rejects(sessions.startSession({ prompt: "hi" }), {
-    reason: "other",
-    message: "The host is stopping",
+    reason: "hostStopping",
   });
   await stopped;
   assert.deepEqual(await sessions.listSessions(), { sessions: [] });

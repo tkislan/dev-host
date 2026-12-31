@@ -224,6 +224,7 @@
         "wrongType",
         "permissionDenied",
         "tooLarge",
+        "hostStopping",
         "other"
       ]
     },

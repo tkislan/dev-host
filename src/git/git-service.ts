@@ -278,7 +278,7 @@ export class GitService implements IGitHandler, IHostService {
   private async git(root: string, ...args: (string | string[])[]): Promise<string> {
     const { signal } = this.stop;
     if (signal.aborted) {
-      throw new FailedOperation("other", "The host is stopping");
+      throw new FailedOperation("hostStopping", "The host is stopping");
     }
     const seconds = this.timeoutMs / 1000;
     return new Promise((resolve, reject) => {

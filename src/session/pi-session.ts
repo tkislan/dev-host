@@ -44,7 +44,7 @@ export class PiSession implements ISession {
 
   start(): Promise<void> {
     // Nobody handles an error after Pi has accepted the prompt, so it ends the host.
-    this.ended = this.live();
+    this.ended = this.runToEnd();
     return this.accepted.promise;
   }
 
@@ -72,7 +72,7 @@ export class PiSession implements ISession {
     return [...(this.agentSession?.getFollowUpMessages() ?? [])];
   }
 
-  private async live(): Promise<void> {
+  private async runToEnd(): Promise<void> {
     let runtime: AgentSessionRuntime | undefined;
     let run: Promise<void>;
     try {
