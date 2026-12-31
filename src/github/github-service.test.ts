@@ -20,8 +20,8 @@ const ANY_VARIABLE = Object.keys(CLEARED_VARIABLES)
   .map((name) => `\${${name}+set}`)
   .join("");
 const PRINTS_PULL_REQUEST = `
-if [ -n "${ANY_VARIABLE}" ]; then
-  echo "got a variable that must be cleared" >&2
+if [ -n "${ANY_VARIABLE}" ] || [ "$1 $2 $3 $#" != "pr view --json 4" ]; then
+  echo "got a variable that must be cleared, or other arguments" >&2
   exit 1
 fi
 exec /bin/cat pull-request.json`;

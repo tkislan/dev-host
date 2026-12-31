@@ -8,6 +8,8 @@ Tried on 2026-12-30 on Ubuntu 24.04 with `gh` 2.106.0, in this repository and in
   first, otherwise it is the newest merged or closed one. The newest of two merged ones was seen; that an open one goes
   before a newer closed one is from the source (`findForRefs` in
   [`finder.go`](https://github.com/cli/cli/blob/v2.106.0/pkg/cmd/pr/shared/finder.go)).
+- **It looks only at the 30 newest pull requests with that branch name, in any state and from any fork.** An open one
+  behind them is missed: it then finds none, or a merged one of the same branch. Both were seen.
 - **On the repository's own default branch, it finds only an open one.**
 - **It finds a pull request from a fork only through git's settings**: `branch.<name>.merge` is
   `refs/pull/<number>/head`, or the branch is pushed to the fork. For that it takes the first of `@{push}`,
