@@ -21,13 +21,16 @@ export class PiSessions implements ISessionsHandler, IHostService {
   private readonly directory: string;
   private readonly factory: ISessionFactory;
   private readonly config: IConfig;
+  private readonly waitLimitMs: number;
   private readonly sessions = new Map<string, ISession>();
   private disposed = false;
 
-  constructor(directory: string, factory: ISessionFactory, config: IConfig) {
+  // The app gives up on a call after 60 seconds, and then can't tell whether the prompt arrived.
+  constructor(directory: string, factory: ISessionFactory, config: IConfig, waitLimitMs = 50_000) {
     this.directory = directory;
     this.factory = factory;
     this.config = config;
+    this.waitLimitMs = waitLimitMs;
   }
 
   activate(): void {}
@@ -43,14 +46,7 @@ export class PiSessions implements ISessionsHandler, IHostService {
   }
 
   async sendPrompt({ id, prompt }: SendPromptParams): Promise<null> {
-    this.refuseWhileStopping();
-    const session = this.sessions.get(id);
-    if (session === undefined) {
-      await this.startOrContinue(prompt, id);
-    } else if (!(await reportRefusal(session.send(prompt)))) {
-      // The session ended without the prompt, and another prompt may have continued it since.
-      await this.sendPrompt({ id, prompt });
-    }
+    await this.sendOrContinue(id, prompt, AbortSignal.timeout(this.waitLimitMs));
     return null;
   }
 
@@ -90,6 +86,22 @@ export class PiSessions implements ISessionsHandler, IHostService {
   private refuseWhileStopping(): void {
     if (this.disposed) {
       throw new FailedOperation("hostStopping", "The host is stopping");
+    }
+  }
+
+  private async sendOrContinue(id: string, prompt: string, timeout: AbortSignal): Promise<void> {
+    this.refuseWhileStopping();
+    if (timeout.aborted) {
+      const seconds = this.waitLimitMs / 1000;
+      const message = `The session wasn't ready within ${seconds} seconds, so the prompt wasn't sent`;
+      throw new FailedOperation("timedOut", message);
+    }
+    const session = this.sessions.get(id);
+    if (session === undefined) {
+      await this.startOrContinue(prompt, id);
+    } else if (!(await reportRefusal(session.send(prompt, timeout)))) {
+      // If the session has ended, another prompt may have continued it since.
+      await this.sendOrContinue(id, prompt, timeout);
     }
   }
 

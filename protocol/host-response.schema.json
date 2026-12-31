@@ -225,6 +225,7 @@
         "permissionDenied",
         "tooLarge",
         "hostStopping",
+        "timedOut",
         "other"
       ]
     },

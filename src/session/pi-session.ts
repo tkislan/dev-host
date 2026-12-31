@@ -11,6 +11,7 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { once } from "node:events";
 import { access, constants } from "node:fs/promises";
 import type { IConfig } from "../config/config.ts";
 import type { ISession, ISessionOptions, SessionState } from "./types.ts";
@@ -48,14 +49,15 @@ export class PiSession implements ISession {
     return this.accepted.promise;
   }
 
-  async send(prompt: string): Promise<boolean> {
-    await Promise.allSettled([this.accepted.promise]);
+  async send(prompt: string, timeout: AbortSignal): Promise<boolean> {
+    const timedOut = once(timeout, "abort");
+    await Promise.race([Promise.allSettled([this.accepted.promise]), timedOut]);
     if (this.agentSession?.isStreaming) {
       await sendToPi(this.agentSession, prompt);
       return true;
     }
     // Waiting for `ended` would handle the error of a failed run, which has to end the host.
-    await this.disposed.promise;
+    await Promise.race([this.disposed.promise, timedOut]);
     return false;
   }
 

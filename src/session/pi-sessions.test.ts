@@ -182,6 +182,25 @@ await test(
 );
 
 await test(
+  "gives up on a prompt that waits too long for its session, and doesn't send it later",
+  TIMEOUT,
+  async () => {
+    const { id } = await sessions.startSession({ prompt: "first" });
+    await readFinished(id);
+    sessions = createSessions(undefined, 100);
+    const hold = holdSessionsAt("session_start");
+    const continued = sessions.sendPrompt({ id, prompt: "second" });
+
+    await assert.rejects(sessions.sendPrompt({ id, prompt: "third" }), { reason: "timedOut" });
+
+    assert.deepEqual(await readConversation(id), ["first", "assistant"]);
+    hold.release();
+    await continued;
+    assert.deepEqual(await readConversation(id), ["first", "assistant", "second", "assistant"]);
+  },
+);
+
+await test(
   "answers the first prompt after a run that an extension started before it",
   TIMEOUT,
   async () => {
@@ -472,11 +491,11 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   assert(existsSync(marker));
 });
 
-function createSessions(overrides?: ConfigOverrides): PiSessions {
+function createSessions(overrides?: ConfigOverrides, waitLimitMs?: number): PiSessions {
   const config = fakeConfig(overrides);
   const host = new Container({ defaultScope: "Singleton" });
   host.bind<IConfig>(IConfig).toConstantValue(config);
-  return new PiSessions(folder, new SessionFactory(host, sessionModules), config);
+  return new PiSessions(folder, new SessionFactory(host, sessionModules), config, waitLimitMs);
 }
 
 /**

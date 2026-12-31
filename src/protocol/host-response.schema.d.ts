@@ -36,7 +36,15 @@ export type HostResponse =
  * The `data` of a failed operation's error.
  */
 export type FailureReason =
-  "notFound" | "alreadyExists" | "notEmpty" | "wrongType" | "permissionDenied" | "tooLarge" | "hostStopping" | "other";
+  | "notFound"
+  | "alreadyExists"
+  | "notEmpty"
+  | "wrongType"
+  | "permissionDenied"
+  | "tooLarge"
+  | "hostStopping"
+  | "timedOut"
+  | "other";
 /**
  * What a directory entry is, without following a symlink.
  */

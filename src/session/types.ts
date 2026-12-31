@@ -30,9 +30,9 @@ export interface ISession {
   start(): Promise<void>;
   /**
    * Call it after `start()`. Finishes with `true` once Pi has taken the prompt into the active run, and with `false`
-   * once the session has ended without it. Rejects when Pi doesn't take the prompt.
+   * once the session has ended without it, or `timeout` aborted first. Rejects when Pi doesn't take the prompt.
    */
-  send(prompt: string): Promise<boolean>;
+  send(prompt: string, timeout: AbortSignal): Promise<boolean>;
   /** Once `start()` was called, ends the session in any state, and finishes when it has ended. */
   stop(): Promise<void>;
   /** The current branch, including entries that Pi hasn't stored yet. */
