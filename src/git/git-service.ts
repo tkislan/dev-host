@@ -46,6 +46,14 @@ const SWITCH = ["switch", "--quiet", "--no-overwrite-ignore", "--no-recurse-subm
 // `apply.whitespace` can make `git stash push` fail after it has made its entry.
 const STASH = ["-c", "apply.whitespace=nowarn", "stash"];
 
+// Git would follow these to another repository, also when `gh` runs it.
+export const CLEARED_GIT_VARIABLES = {
+  GIT_DIR: undefined,
+  GIT_COMMON_DIR: undefined,
+  GIT_WORK_TREE: undefined,
+  GIT_INDEX_FILE: undefined,
+};
+
 interface OpenRepository {
   repository: Repository;
   root: string;
@@ -283,11 +291,7 @@ export class GitService implements IGitHandler, IHostService {
           cwd: root,
           env: {
             ...process.env,
-            // The library ignores these, and git would follow them to another repository.
-            GIT_DIR: undefined,
-            GIT_COMMON_DIR: undefined,
-            GIT_WORK_TREE: undefined,
-            GIT_INDEX_FILE: undefined,
+            ...CLEARED_GIT_VARIABLES,
             GIT_TERMINAL_PROMPT: "0",
           },
           maxBuffer: MAX_OUTPUT_BYTES,
