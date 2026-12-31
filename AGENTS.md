@@ -144,3 +144,8 @@ To add a service ([0009](docs/adr/0009-inject-dependencies-with-inversify.md),
 - **Pi's SDK changes between releases.** Check the docs for the version in use instead of relying on memory. The
   npm package is `@earendil-works/pi-coding-agent`; older material uses its former name,
   `@mariozechner/pi-coding-agent`.
+
+## Cases to leave alone
+
+Don't write code or tests for an app and a host of different versions, such as an app that doesn't know a message
+yet, and don't report it in a review of code or a plan. This holds until the first release.
