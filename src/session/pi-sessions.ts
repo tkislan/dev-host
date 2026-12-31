@@ -130,6 +130,9 @@ async function reportRefusal<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
+    if (error instanceof FailedOperation) {
+      throw error;
+    }
     throw new FailedOperation("other", error instanceof Error ? error.message : String(error));
   }
 }
