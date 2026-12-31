@@ -18,8 +18,9 @@ now, a session took one prompt and ended with its run ([0015](0015-a-session-sta
 - A prompt for a session that has ended opens the stored session again, as a new `ISession` with the same ID and file.
 - A prompt that arrives while a run is ending waits until the session has ended, and then continues it. Pi doesn't
   queue it any more at that point ([what Pi does](../kb/pi-sdk.md)).
-- A prompt waits for its session for at most 50 seconds, and then fails with `timedOut`. The host doesn't send it
-  afterwards. The app gives up after 60 seconds, and couldn't tell whether the prompt arrived.
+- A prompt waits at most 50 seconds for a session that is starting or ending, and then fails with `timedOut`. The host
+  doesn't send it afterwards. The app gives up after 60 seconds, and couldn't tell whether the prompt arrived. Opening
+  a stored session again has no limit, and neither has the time Pi takes to accept the prompt.
 - `PiSessions` puts a continued session into its map before it waits for anything. A second prompt finds it there and
   doesn't open the file again, so no two sessions of one host write to the same file.
 
