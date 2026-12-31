@@ -1,14 +1,70 @@
 # Running terminals in the host
 
-Tried on 2026-12-21 and 2026-12-22 on Linux x64 with Node 26.15.1, using `node-pty`, `@xterm/headless` 6.0.0, and
-`@xterm/addon-serialize` 0.14.0. The browser's side wasn't tried.
+Tried on 2026-12-21, 2026-12-22 and 2026-12-31 on Linux x64 with `node-pty` 1.2.0-beta.19, `@xterm/headless` 6.0.0 and
+`@xterm/addon-serialize` 0.14.0, on Node 22.19.0 and 26.15.1. Where no version is named, both did the same. Why the
+host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
 
-- **`node-pty` 1.1.0 has no Linux binaries**, so installing it needs a compiler. `1.2.0-beta.19` contains them for x64
-  and arm64, and ran after `npm install --ignore-scripts`. On 2026-12-22, 1.1.0 was still the latest stable version.
+## node-pty
+
+- **1.1.0 has no Linux binaries**, so installing it needs a compiler. On 2026-12-31 it was still the latest stable
+  version. `1.2.0-beta.19` contains them for x64 and arm64. They are for glibc, and there the install scripts aren't
+  needed: the tests passed after `npm ci --ignore-scripts`.
+- **`onExit` runs before the callback of the last `screen.write`**, because xterm.js takes in output on a timer. The end
+  of a terminal therefore has to be sent from the callback of another, empty `write`. `terminals.test.ts` fails without
+  that.
+- **`resize` throws shortly before `onExit`**: `ioctl(2) failed, EBADF`. node-pty has closed the terminal by then. With
+  a resize on every turn of the event loop, it happened at the end of 99 of 100 shells. `write` doesn't throw there. But
+  input that still waits is written to the closed descriptor once more: that prints `Unhandled pty write error` to
+  stderr, or lands in a file that the host has opened since (3 of 150 under heavy load).
+- **On Node 22.19.0, a shell that prints much and exits at once loses the end of it.** libuv 1.51.0 reports the end
+  after a read that didn't take everything
+  ([libuv#4992](https://github.com/libuv/libuv/issues/4992), fixed in 1.52.0). After `seq 1 3000; exit`, the end was
+  missing in 155 of 200 terminals of the host, and in 77 of 200 when it didn't pause the shell for each piece. With
+  `seq 1 300` it was missing in none, nor in any case on 26.15.1, which has libuv 1.52.1.
+- **A pause of more than 200 ms at a shell's end loses output too**, on both versions: node-pty then closes the
+  terminal, read or not. With a pause of a second, the end was missing in 20 of 20 runs. In the host this takes a
+  connection so slow that more than 256 KiB stays unsent for that long.
+- **`write` waits for the event loop while an earlier write isn't reported as done.** Code that types and then blocks
+  the loop until the shell reacts can therefore wait forever. A test that did so timed out once in 40 runs on an
+  overloaded machine, and also when `fs.write` was made to report 400 ms late.
+- **Input that a program doesn't read keeps the main thread busy.** node-pty tries again on every turn of the event loop
+  once the system's buffer is full. Lines of 4 KB pasted into `sleep` cost nothing, and 16 KB half a core or more until
+  the program ended. From 8 KB on, Ctrl-C didn't reach the program either, so it has to be ended from another terminal.
+- **A missing shell or folder isn't an error.** The terminal shows `execvp(3) failed.` or `chdir(2) failed.` and ends.
+  Only when the system refuses another process does `spawn` throw: `forkpty(3) failed.`
+- **`kill()` sends SIGHUP to the shell only, and the shell can go on.** bash ended within milliseconds, also with a
+  program in the foreground. But it went on after `trap '' HUP`, and in 6 of 1,000 tries when the signal came right
+  after a command. A second SIGHUP ended all 6.
+- **Programs that the host starts with `child_process` inherit the open terminals' file descriptors**, seen in
+  `/proc/self/fd` of such a program.
+
+## The screen on the host
+
 - **A second viewer can get the current screen instead of the whole output.** The host feeds the output to
   `@xterm/headless` too, and `serialize()` returns the screen as text. With `less` open full-screen, 331 bytes
   restored it exactly.
+- **`serialize()` leaves out some of a program's settings**: the format of mouse reports (`ESC [?1006h`), the scroll
+  region, and a hidden cursor.
+- **The headless screen answers programs' questions, but not those about colors.** It gave the cursor's position, the
+  device attributes and the state of a mode. For OSC 4, 10, 11 and 12 it sent nothing, while xterm.js in Chromium
+  answered all four.
+- **`logLevel` has to be `"off"`.** With the default, 1 MB of random bytes printed 4.9 MB of parser errors to stderr.
+- **An error in xterm.js ends the host**, because it is thrown from a timer. Two causes are known, and the host avoids
+  both. With that, about 6,100 screens with random output and resizes ran into no other error:
+  - `ESC [1J` or `ESC [?1J` in the last cell while there is no scrollback
+    ([xterm.js#6196](https://github.com/xtermjs/xterm.js/issues/6196)). The host skips these sequences there.
+  - A window that gets smaller before a full-screen program starts. xterm.js keeps the old height for the program's
+    screen while that is empty, so the screen collects a scrollback. Once the window grows again, scrolling can throw
+    `start argument out of range`. vim ended the host that way in 3 of 10 combinations of sizes and edits, and left a
+    wrong screen on the host in 5 more. The host therefore resizes its screen by a row and back when such a program
+    starts, which the shell doesn't notice.
+- **A sequence with a huge count blocks the main thread**, and nothing prevents that. `ESC [100000000b`, which repeats a
+  character, took 7.6 seconds and 470 MB. Counts of 2 billion to insert, delete or scroll lines weren't done after 15
+  seconds. Real programs don't send such counts, but a file made for this can.
+
+## Load
+
 - **Fast output takes the main thread, which every session shares**
   ([0005](../adr/0005-run-sessions-through-the-pi-sdk.md)). `yes` came through at 27 MB/s and used all of it, though
-  timers ran at most 3 ms late. `pause()` stopped the output completely, so the host can wait until the browser has
-  drawn what it was sent ([xterm.js on flow control](https://xtermjs.org/docs/guides/flowcontrol/)).
+  timers ran at most 3 ms late. `pause()` stopped the output completely, so the host can wait until the output has been
+  sent ([xterm.js on flow control](https://xtermjs.org/docs/guides/flowcontrol/)).

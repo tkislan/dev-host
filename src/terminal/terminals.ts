@@ -1,0 +1,222 @@
+import { SerializeAddon } from "@xterm/addon-serialize";
+import headless from "@xterm/headless";
+import { spawn, type IPty } from "node-pty";
+import { userInfo } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
+import type { IHostService } from "../common/types.ts";
+import type { IAppConnection } from "../connection/types.ts";
+import type { ServerNotification, TerminalSize } from "../protocol/server-notification.schema.d.ts";
+
+const SCROLLBACK_LINES = 1_000;
+// Typed keys and the sessions' messages wait behind what is unsent.
+const MAX_UNSENT_BYTES = 256 * 1024;
+const UNSENT_CHECK_MS = 20;
+const END_LIMIT_MS = 2_000;
+const CLEAR = "\x1bc";
+// The serializer leaves out the format of mouse reports. Programs that read the mouse ask for this one.
+const SGR_MOUSE_REPORTS = "\x1b[?1006h";
+
+interface Terminal {
+  shell: IPty;
+  screen: headless.Terminal;
+  serializer: SerializeAddon;
+  attached: boolean;
+  resuming: NodeJS.Timeout | undefined;
+  ended: PromiseWithResolvers<void>;
+}
+
+/**
+ * Runs login shells that stay open until they or the host end, and shows them to the app. `dispose()` lets the shells
+ * end by themselves, and kills those that are left after 2 seconds.
+ */
+export class Terminals implements IHostService {
+  private readonly directory: string;
+  private readonly app: IAppConnection;
+  private readonly terminals = new Map<string, Terminal>();
+
+  constructor(directory: string, app: IAppConnection) {
+    this.directory = directory;
+    this.app = app;
+  }
+
+  activate(): void {
+    this.app.events.on("registered", this.register);
+    this.app.events.on("notification", this.receive);
+  }
+
+  async dispose(): Promise<void> {
+    this.app.events.off("registered", this.register);
+    this.app.events.off("notification", this.receive);
+    const ended = [...this.terminals.values()].map((terminal) => {
+      terminal.shell.kill();
+      return terminal.ended.promise;
+    });
+    await Promise.race([Promise.all(ended), delay(END_LIMIT_MS, undefined, { ref: false })]);
+    for (const { shell } of this.terminals.values()) {
+      shell.kill("SIGKILL");
+    }
+  }
+
+  private readonly register = (): void => {
+    for (const terminal of this.terminals.values()) {
+      terminal.attached = false;
+    }
+    if (this.terminals.size > 0) {
+      this.sendList();
+    }
+  };
+
+  private readonly receive = (message: ServerNotification): void => {
+    switch (message.method) {
+      case "openTerminal":
+        this.attach(
+          message.params,
+          this.terminals.get(message.params.id) ?? this.open(message.params),
+        );
+        break;
+      case "attachTerminal":
+        this.attach(message.params, this.terminals.get(message.params.id));
+        break;
+      case "resizeTerminal":
+        this.resize(message.params);
+        break;
+      case "writeTerminal":
+        this.terminals.get(message.params.id)?.shell.write(message.params.data);
+        break;
+      case "registered":
+        break;
+      default:
+        message satisfies never;
+    }
+  };
+
+  private attach(params: TerminalSize, terminal: Terminal | undefined): void {
+    const { id } = params;
+    if (terminal === undefined) {
+      this.app.send({ jsonrpc: "2.0", method: "terminalEnded", params: { id } });
+      return;
+    }
+    this.resize(params);
+    // Its callback runs between two pieces of output, so the app gets each piece in the redraw or after it.
+    terminal.screen.write("", () => {
+      terminal.attached = true;
+      this.sendOutput(id, CLEAR + terminal.serializer.serialize() + SGR_MOUSE_REPORTS);
+    });
+  }
+
+  private open({ id, columns, rows }: TerminalSize): Terminal {
+    const shell = spawn(loginShell(), ["-l"], {
+      cols: columns,
+      cwd: this.directory,
+      name: "xterm-256color",
+      rows,
+    });
+    const { screen, serializer } = createScreen(columns, rows, (answer) => shell.write(answer));
+    const terminal: Terminal = {
+      shell,
+      screen,
+      serializer,
+      attached: false,
+      resuming: undefined,
+      ended: Promise.withResolvers(),
+    };
+    this.terminals.set(id, terminal);
+    shell.onData((data) => {
+      shell.pause();
+      screen.write(data, () => {
+        if (terminal.attached) {
+          this.sendOutput(id, data);
+        }
+        this.resumeWhenSent(terminal);
+      });
+    });
+    shell.onExit(() => {
+      // Its callback runs after those of the shell's last output.
+      screen.write("", () => {
+        clearTimeout(terminal.resuming);
+        this.terminals.delete(id);
+        this.app.send({ jsonrpc: "2.0", method: "terminalEnded", params: { id } });
+        this.sendList();
+        terminal.ended.resolve();
+      });
+    });
+    this.sendList();
+    return terminal;
+  }
+
+  private resumeWhenSent(terminal: Terminal): void {
+    if (this.app.unsentBytes > MAX_UNSENT_BYTES) {
+      terminal.resuming = setTimeout(() => this.resumeWhenSent(terminal), UNSENT_CHECK_MS);
+    } else {
+      terminal.shell.resume();
+    }
+  }
+
+  private resize({ id, columns, rows }: TerminalSize): void {
+    const terminal = this.terminals.get(id);
+    if (terminal === undefined) {
+      return;
+    }
+    try {
+      terminal.shell.resize(columns, rows);
+    } catch {
+      // The shell is ending: node-pty closes its terminal shortly before `onExit`.
+      return;
+    }
+    terminal.screen.resize(columns, rows);
+  }
+
+  private sendList(): void {
+    const ids = [...this.terminals.keys()];
+    this.app.send({ jsonrpc: "2.0", method: "terminals", params: { ids } });
+  }
+
+  private sendOutput(id: string, data: string): void {
+    this.app.send({ jsonrpc: "2.0", method: "terminalOutput", params: { id, data } });
+  }
+}
+
+function createScreen(columns: number, rows: number, answer: (text: string) => void) {
+  const screen = new headless.Terminal({
+    allowProposedApi: true,
+    cols: columns,
+    logLevel: "off",
+    rows,
+    scrollback: SCROLLBACK_LINES,
+  });
+  const serializer = new SerializeAddon();
+  screen.loadAddon(serializer);
+  // Only the host answers a program's questions, because every open browser would send an answer of its own.
+  screen.onData(answer);
+  // The headless screen doesn't know the browser's background color, black. Programs pick readable colors by it.
+  screen.parser.registerOscHandler(11, (data) => {
+    if (data === "?") {
+      answer("\x1b]11;rgb:0000/0000/0000\x1b\\");
+    }
+    return data === "?";
+  });
+  // xterm.js misses that the window has got smaller before a full-screen program starts, and throws later.
+  screen.buffer.onBufferChange(({ type }) => {
+    if (type === "alternate") {
+      screen.resize(screen.cols, screen.rows + 1);
+      screen.resize(screen.cols, screen.rows - 1);
+    }
+  });
+  for (const prefix of [undefined, "?"]) {
+    // Skips an erase above the cursor in the last cell, where xterm.js can throw, which would end the host.
+    screen.parser.registerCsiHandler({ prefix, final: "J" }, ([mode]) => {
+      const { cursorX, cursorY, length } = screen.buffer.active;
+      return mode === 1 && cursorX >= screen.cols - 1 && cursorY === length - 1;
+    });
+  }
+  return { screen, serializer };
+}
+
+function loginShell(): string {
+  try {
+    return userInfo().shell ?? "/bin/sh";
+  } catch {
+    // The user has no entry in /etc/passwd, as in a container started with `--user`.
+    return "/bin/sh";
+  }
+}

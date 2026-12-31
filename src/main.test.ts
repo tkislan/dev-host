@@ -21,6 +21,7 @@ import {
   receiveFrame,
   receiveMessage,
   sendCall,
+  sendNotification,
   startFakeApp,
   type FakeApp,
 } from "./connection/fake-app.ts";
@@ -197,6 +198,33 @@ while [ -d .git ]; do sleep 0.1; done
       "A  committed",
       "?? waiting",
     ]);
+  },
+);
+
+await test(
+  "opens a terminal in the folder it was started in, and waits for its shell to end after SIGTERM",
+  TIMEOUT,
+  async (t) => {
+    const directory = temporaryDirectory(t);
+    // Without a home of its own, the shell adds the command below to the user's history.
+    const { host, socket } = await startHost(t, directory, "info", { HOME: directory });
+    await confirmRegistration(socket);
+    sendNotification(socket, "openTerminal", { id: "a", columns: 80, rows: 24 });
+    // The program takes the shell's place, so that the signal for the shell reaches it.
+    const program =
+      "trap 'sleep 0.5; touch ended; exit' HUP; touch started; while :; do sleep 0.1; done";
+    writeFileSync(join(directory, "program"), program);
+    sendNotification(socket, "writeTerminal", { id: "a", data: "exec sh ./program\n" });
+    while (!existsSync(join(directory, "started"))) {
+      await delay(10, undefined, { signal: t.signal });
+    }
+
+    host.kill("SIGTERM");
+    while ((await receiveFrame(socket)).opcode !== CLOSE) {}
+    socket.end();
+    assert.deepEqual(await once(host, "exit"), [0, null]);
+
+    assert(existsSync(join(directory, "ended")), "The host didn't wait for the shell");
   },
 );
 

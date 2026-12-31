@@ -50,6 +50,78 @@
         "jsonrpc",
         "params"
       ]
+    },
+    {
+      "description": "Replaces the list of open terminals that the host sent before.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "terminals"
+        },
+        "params": {
+          "$ref": "#/$defs/TerminalList"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "params"
+      ]
+    },
+    {
+      "description": "What an attached terminal shows next. After `attachTerminal`, this first clears and redraws the screen.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "terminalOutput"
+        },
+        "params": {
+          "$ref": "#/$defs/TerminalText"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "params"
+      ]
+    },
+    {
+      "description": "The terminal's shell has ended.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": {
+          "type": "string",
+          "enum": [
+            "2.0"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "const": "terminalEnded"
+        },
+        "params": {
+          "$ref": "#/$defs/TerminalId"
+        }
+      },
+      "required": [
+        "method",
+        "jsonrpc",
+        "params"
+      ]
     }
   ],
   "$defs": {
@@ -140,6 +212,46 @@
       "required": [
         "name",
         "hostname"
+      ]
+    },
+    "TerminalId": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "TerminalList": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ids"
+      ]
+    },
+    "TerminalText": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "data"
       ]
     }
   }

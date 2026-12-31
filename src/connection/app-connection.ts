@@ -20,7 +20,7 @@ const CLOSE_TIMEOUT_MS = 2_000;
  * never answers the close.
  */
 export class AppConnection implements IAppConnection, IHostService {
-  readonly events = new EventEmitter<{ registered: [] }>();
+  readonly events: IAppConnection["events"] = new EventEmitter();
   private readonly config: IConfig;
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
@@ -58,6 +58,10 @@ export class AppConnection implements IAppConnection, IHostService {
     await Promise.all(this.answering);
   }
 
+  get unsentBytes(): number {
+    return this.registeredSocket?.bufferedAmount ?? 0;
+  }
+
   send(message: HostNotification): void {
     if (this.registeredSocket !== undefined) {
       send(this.registeredSocket, message);
@@ -80,9 +84,15 @@ export class AppConnection implements IAppConnection, IHostService {
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
-          socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.files, this.sessions, this.git, data)),
-          );
+          socket.addEventListener("message", ({ data }) => {
+            const notification =
+              typeof data === "string" ? parseServerNotification(data) : undefined;
+            if (notification === undefined) {
+              this.track(answerCall(socket, this.files, this.sessions, this.git, data));
+            } else {
+              this.events.emit("notification", notification);
+            }
+          });
           this.events.emit("registered");
         },
       });

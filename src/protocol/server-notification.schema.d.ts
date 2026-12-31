@@ -8,7 +8,38 @@
 /**
  * A JSON-RPC 2.0 notification from the server to a host.
  */
-export type ServerNotification = {
-  jsonrpc: "2.0";
-  method: "registered";
-};
+export type ServerNotification =
+  | {
+      jsonrpc: "2.0";
+      method: "registered";
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "openTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "attachTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "resizeTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "writeTerminal";
+      params: TerminalText;
+    };
+
+export interface TerminalSize {
+  columns: number;
+  id: string;
+  rows: number;
+}
+export interface TerminalText {
+  data: string;
+  id: string;
+}

@@ -7,6 +7,7 @@ import { filesModule } from "./files/service-registry.ts";
 import { gitModule } from "./git/service-registry.ts";
 import { IGitStatusOptions } from "./git/types.ts";
 import { createSessionModule } from "./session/service-registry.ts";
+import { terminalModule } from "./terminal/service-registry.ts";
 
 export interface HostOptions {
   config: IConfig;
@@ -22,6 +23,12 @@ export function createContainer({ config, logger, gitStatus, connection }: HostO
   container.bind<ILogger>(ILogger).toConstantValue(logger);
   container.bind<IGitStatusOptions>(IGitStatusOptions).toConstantValue(gitStatus);
   container.bind<IConnectionOptions>(IConnectionOptions).toConstantValue(connection);
-  container.load(gitModule, filesModule, connectionModule, createSessionModule(container));
+  container.load(
+    gitModule,
+    filesModule,
+    connectionModule,
+    createSessionModule(container),
+    terminalModule,
+  );
   return container;
 }

@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, mock, test, type Mock, type TestContext } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import type { IAppConnection } from "../connection/types.ts";
+import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
+import { Terminals } from "./terminals.ts";
+
+const TIMEOUT = { timeout: 10_000 };
+const WAIT = { interval: 10, timeout: 5_000 };
+const SIZE = { id: "a", columns: 80, rows: 24 };
+const ENDED: HostNotification = { jsonrpc: "2.0", method: "terminalEnded", params: { id: "a" } };
+
+let directory: string;
+let events: IAppConnection["events"];
+let send: Mock<IAppConnection["send"]>;
+let unsentBytes: Mock<() => number>;
+let terminals: Terminals;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "dev-host-terminal-"));
+  // The shell would read the user's own profile, and add the test's commands to their history.
+  process.env["HOME"] = directory;
+  events = new EventEmitter();
+  send = mock.fn<IAppConnection["send"]>();
+  unsentBytes = mock.fn(() => 0);
+  const app: IAppConnection = {
+    events,
+    send,
+    get unsentBytes() {
+      return unsentBytes();
+    },
+  };
+  terminals = new Terminals(directory, app);
+  terminals.activate();
+  events.emit("notification", { jsonrpc: "2.0", method: "openTerminal", params: SIZE });
+});
+
+afterEach(async () => {
+  await terminals.dispose();
+  rmSync(directory, { recursive: true });
+});
+
+await test(
+  "lists a terminal after a reconnect, and sends its screen and further output when the app attaches again",
+  TIMEOUT,
+  async (t) => {
+    type("expr 1111111 + 2222222\n");
+    await waitForOutput(t, /3333333/);
+
+    send.mock.resetCalls();
+    events.emit("registered");
+    type("expr 2222222 + 2222222\n");
+    await waitForChecks(t, 1);
+    assert.deepEqual(sent(), [list("a")]);
+
+    const params = { id: "a", columns: 100, rows: 30 };
+    events.emit("notification", { jsonrpc: "2.0", method: "attachTerminal", params });
+    await waitForOutput(t, /3333333[^]*4444444/);
+    assert(output().startsWith("\x1bc"), "The app would draw over the old screen");
+    assert(output().includes("\x1b[?1006h"), "The mouse would stop working");
+
+    type("stty size\n");
+    await waitForOutput(t, /30 100/);
+  },
+);
+
+await test("shows the same shell when the app opens a terminal again", TIMEOUT, async (t) => {
+  type("expr 1111111 + 2222222\n");
+  await waitForOutput(t, /3333333/);
+
+  send.mock.resetCalls();
+  events.emit("notification", { jsonrpc: "2.0", method: "openTerminal", params: SIZE });
+  await waitForOutput(t, /3333333/);
+});
+
+await test(
+  "sends a shell's last output before the terminal's end and a list without it, and opens no shell for a later attach",
+  TIMEOUT,
+  async (t) => {
+    type(`exec sh -c 'echo "pid $$"; until [ -e go ]; do sleep 0.01; done; echo last'\n`);
+    const [, pid] = await waitForOutput(t, /pid (\d+)/);
+
+    // Blocks the event loop, so that the host learns of the last output and the shell's end together.
+    const end = `touch go; while kill -0 ${pid} 2>/dev/null; do sleep 0.01; done`;
+    execFileSync("sh", ["-c", end], { cwd: directory, timeout: 5_000 });
+    await t.waitFor(() => assert(sent().some(({ method }) => method === "terminalEnded")), WAIT);
+
+    assert.match(output(), /last\r\n$/);
+    assert.deepEqual(sent().slice(-2), [ENDED, list()]);
+
+    send.mock.resetCalls();
+    events.emit("notification", { jsonrpc: "2.0", method: "attachTerminal", params: SIZE });
+    assert.deepEqual(sent(), [ENDED]);
+  },
+);
+
+await test("survives a resize at any moment while a shell ends", TIMEOUT, async (t) => {
+  type("exit\n");
+
+  while (!sent().some(({ method }) => method === "terminalEnded")) {
+    events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params: SIZE });
+    await nextTurn(undefined, { signal: t.signal });
+  }
+});
+
+await test("holds a flood back while more than 256 KiB is unsent", TIMEOUT, async (t) => {
+  type("yes\n");
+  await waitForOutput(t, /y\r\ny\r\n/);
+
+  unsentBytes.mock.mockImplementation(() => 262_145);
+  await waitForChecks(t, 1);
+  send.mock.resetCalls();
+  await waitForChecks(t, 5);
+  assert.equal(send.mock.callCount(), 0);
+
+  unsentBytes.mock.mockImplementation(() => 262_144);
+  await waitForOutput(t, /y\r\ny\r\n/);
+});
+
+await test(
+  "tells a program the window's new size, where the cursor is, and that the background is black",
+  TIMEOUT,
+  async (t) => {
+    const params = { id: "a", columns: 100, rows: 30 };
+    events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params });
+    type(`sh -c 'stty size; printf "\\033[999;999H\\033[6n\\033]11;?\\007"; read -r answer'\n`);
+
+    await waitForOutput(t, /30 100\r\n[^]*\[30;100R[^]*\]11;rgb:0000\/0000\/0000/);
+  },
+);
+
+await test(
+  "survives an erase above the cursor in the last cell of a screen without a scrollback",
+  TIMEOUT,
+  async (t) => {
+    type("printf '\\033[3J\\033[999;999H\\033[1J\\033[?1J'\n");
+    type("expr 1111111 + 2222222\n");
+    await waitForOutput(t, /3333333/);
+  },
+);
+
+await test(
+  "survives a full-screen program that starts in a smaller window than before, which then grows",
+  TIMEOUT,
+  async (t) => {
+    const resize = (rows: number) => {
+      const params = { id: "a", columns: 80, rows };
+      events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params });
+    };
+    resize(10);
+    type("printf '\\033[?1049h'; seq 30; printf '\\033[H'; expr 1111111 + 2222222\n");
+    await waitForOutput(t, /3333333/);
+
+    resize(24);
+    type("printf '\\033[20;24r\\033[24;1H\\n'; expr 2222222 + 2222222\n");
+    await waitForOutput(t, /4444444/);
+  },
+);
+
+await test("kills a shell that ignores the signal to end", TIMEOUT, async (t) => {
+  type(`exec sh -c 'trap "" HUP; echo "pid $$"; exec sleep 20'\n`);
+  const [, pid] = await waitForOutput(t, /pid (\d+)/);
+
+  await terminals.dispose();
+
+  await t.waitFor(() => assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }), WAIT);
+});
+
+function type(data: string): void {
+  events.emit("notification", {
+    jsonrpc: "2.0",
+    method: "writeTerminal",
+    params: { id: "a", data },
+  });
+}
+
+function list(...ids: string[]): HostNotification {
+  return { jsonrpc: "2.0", method: "terminals", params: { ids } };
+}
+
+function sent(): HostNotification[] {
+  return send.mock.calls.map((call) => call.arguments[0]);
+}
+
+function output(): string {
+  return sent()
+    .map((message) => (message.method === "terminalOutput" ? message.params.data : ""))
+    .join("");
+}
+
+function waitForOutput(t: TestContext, pattern: RegExp): Promise<RegExpExecArray> {
+  return t.waitFor(() => {
+    const match = pattern.exec(output());
+    assert(match !== null, `No ${pattern} in ${JSON.stringify(output().slice(-500))}`);
+    return match;
+  }, WAIT);
+}
+
+function waitForChecks(t: TestContext, count: number): Promise<void> {
+  unsentBytes.mock.resetCalls();
+  return t.waitFor(() => assert(unsentBytes.mock.callCount() >= count), WAIT);
+}

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
 import type { ILogger } from "../common/types.ts";
+import type { ServerNotification } from "../protocol/server-notification.schema.d.ts";
 import { createConnectionContainer, REGISTRATION } from "./connection-test-container.ts";
 import {
   accept,
@@ -16,6 +18,7 @@ import {
   receiveMessage,
   REGISTERED,
   sendFrame,
+  sendNotification,
   startFakeApp,
   TEXT,
   type FakeApp,
@@ -134,6 +137,39 @@ await test(
     );
 
     await services.dispose();
+  },
+);
+
+await test(
+  "passes on the notifications that match the schema, and counts what is unsent",
+  TIMEOUT,
+  async (t) => {
+    const { connection, services } = startConnection(fakeLogger(), 5_000);
+    t.after(() => services.dispose());
+    const registered = once(connection.events, "registered");
+    const notified = t.mock.fn<(notification: ServerNotification) => void>();
+    connection.events.on("notification", notified);
+    const handshake = await nextHandshake(app.server);
+    accept(handshake);
+    const { socket } = handshake;
+    assert.deepEqual(await receiveMessage(socket), REGISTER);
+    sendFrame(socket, TEXT, REGISTERED);
+    await registered;
+
+    const params = { id: "a", columns: 80, rows: 24 };
+    sendNotification(socket, "openTerminal", { ...params, columns: 0 });
+    sendNotification(socket, "unknown", params);
+    sendNotification(socket, "openTerminal", params);
+    await assertNothingSent(socket);
+    assert.deepEqual(
+      notified.mock.calls.map((call) => call.arguments),
+      [[{ jsonrpc: "2.0", method: "openTerminal", params }]],
+    );
+
+    assert.equal(connection.unsentBytes, 0);
+    const data = "x".repeat(100_000);
+    connection.send({ jsonrpc: "2.0", method: "terminalOutput", params: { id: "a", data } });
+    assert(connection.unsentBytes > 100_000);
   },
 );
 

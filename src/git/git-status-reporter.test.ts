@@ -30,7 +30,7 @@ beforeEach(() => {
   logger = fakeLogger();
   events = new EventEmitter();
   send = mock.fn<IAppConnection["send"]>();
-  app = { events, send };
+  app = { events, send, unsentBytes: 0 };
   reporter = new GitStatusReporter({ directory: checkout }, app, logger);
 });
 

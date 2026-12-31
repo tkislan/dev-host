@@ -88,6 +88,10 @@ export function sendCall(socket: Duplex, id: number, method: string, params?: ob
   sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
 }
 
+export function sendNotification(socket: Duplex, method: string, params: object): void {
+  sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", method, params }));
+}
+
 /** Node's client sends each message as one frame. */
 export async function receiveFrame(socket: Duplex): Promise<{ opcode: number; payload: Buffer }> {
   const header = await receiveBytes(socket, 2);
