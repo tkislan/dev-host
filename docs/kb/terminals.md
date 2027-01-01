@@ -22,8 +22,9 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
   missing in 155 of 200 terminals of the host, and in 77 of 200 when it didn't pause the shell for each piece. With
   `seq 1 300` it was missing in none, nor in any case on 26.15.1, which has libuv 1.52.1.
 - **A pause of more than 200 ms at a shell's end loses output too**, on both versions: node-pty then closes the
-  terminal, read or not. With a pause of a second, the end was missing in 20 of 20 runs. In the host this takes a
-  connection so slow that more than 256 KiB stays unsent for that long.
+  terminal, read or not. With a pause of a second, the end was missing in 20 of 20 runs. The host pauses a shell while
+  more than 256 KiB is unsent, but not once its process is gone. On a connection with 5 Mbit/s, 13 of 100 shells that
+  printed 600 to 1,400 KB lost the end before, and none of 100 with that.
 - **`write` waits for the event loop while an earlier write isn't reported as done.** Code that types and then blocks
   the loop until the shell reacts can therefore wait forever. A test that did so timed out once in 40 runs on an
   overloaded machine, and also when `fs.write` was made to report 400 ms late.
@@ -44,9 +45,9 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
   `@xterm/headless` too, and `serialize()` returns the screen as text. With `less` open full-screen, 331 bytes
   restored it exactly.
 - **`serialize()` doesn't give everything that a browser needs.** It leaves out the format of mouse reports
-  (`ESC [?1006h`), the scroll region, a hidden cursor, and the start of an escape sequence that the last output ended in.
-  And it puts the cursor a column too far left when the last row is full, as with `tmux`'s status line. The host adds all
-  of these to the redraw but the scroll region:
+  (`ESC [?1006h`), the scroll region, a hidden cursor, and the start of an escape sequence at the end of the last
+  output. And it puts the cursor a column too far left when the last row is full, as with `tmux`'s status line. The host
+  adds all of these to the redraw but the scroll region:
   - During colored output, 2,820 of 2,820 redraws with the output after them gave the right screen in xterm.js, and 3 of
     892 a wrong one before. The host looks for the unfinished sequence only in the last 64 KB. A picture is one sequence
     of megabytes, and searching all of it on every read took 2.6 seconds for 20 MB.

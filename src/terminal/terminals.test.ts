@@ -125,6 +125,19 @@ await test(
   },
 );
 
+await test(
+  "sends a shell's last output when the shell ends while more than 256 KiB is unsent",
+  TIMEOUT,
+  async (t) => {
+    unsentBytes.mock.mockImplementation(() => 262_145);
+    await waitForChecks(t, 1);
+    type("exec expr 1111111 + 2222222\n");
+    await t.waitFor(() => assert(sent().some(({ method }) => method === "terminalEnded")), WAIT);
+
+    assert.match(output(), /3333333\r\n$/);
+  },
+);
+
 await test("survives a resize at any moment while a shell ends", TIMEOUT, async (t) => {
   type("exit\n");
 

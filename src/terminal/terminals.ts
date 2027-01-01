@@ -170,7 +170,8 @@ export class Terminals implements IHostService {
   }
 
   private resumeWhenSent(terminal: Terminal): void {
-    if (this.app.unsentBytes > MAX_UNSENT_BYTES) {
+    // node-pty drops what isn't read 200 ms after the shell's end.
+    if (this.app.unsentBytes > MAX_UNSENT_BYTES && isRunning(terminal.shell.pid)) {
       terminal.resuming = setTimeout(() => this.resumeWhenSent(terminal), UNSENT_CHECK_MS);
     } else {
       terminal.shell.resume();
@@ -256,6 +257,14 @@ function createScreen(columns: number, rows: number, answer: (text: string) => v
     });
   }
   return { screen, serializer };
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
 }
 
 function loginShell(): string {
