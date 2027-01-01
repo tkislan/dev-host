@@ -7,6 +7,7 @@ import {
   IConnectionOptions,
   IFilesHandler,
   IGitHandler,
+  IGitHubHandler,
   ISessionsHandler,
 } from "./types.ts";
 
@@ -19,8 +20,17 @@ export const connectionModule = new ContainerModule(({ bind }) => {
       files: IFilesHandler,
       sessions: ISessionsHandler,
       git: IGitHandler,
-    ) => new AppConnection(config, options, logger, files, sessions, git),
-    [IConfig, IConnectionOptions, ILogger, IFilesHandler, ISessionsHandler, IGitHandler],
+      github: IGitHubHandler,
+    ) => new AppConnection(config, options, logger, files, sessions, git, github),
+    [
+      IConfig,
+      IConnectionOptions,
+      ILogger,
+      IFilesHandler,
+      ISessionsHandler,
+      IGitHandler,
+      IGitHubHandler,
+    ],
   );
   bind<IHostService>(IHostService).toService(IAppConnection);
 });
