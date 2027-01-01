@@ -39,8 +39,8 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
   program in the foreground. But it went on after `trap '' HUP`, and in 6 of 1,000 tries when the signal came right
   after a command. A second SIGHUP ended all 6.
 - **Programs that the host starts with `child_process` inherit the open terminals' file descriptors**, seen in
-  `/proc/self/fd` of such a program. If the host crashes while one of them goes on, such as a dev server that Pi started,
-  the terminals' shells go on unseen until it ends. After a normal stop they don't. The fix belongs in node-pty
+  `/proc/self/fd` of such a program. If the host crashes while one of them goes on, such as a dev server that Pi
+  started, the terminals' shells go on unseen until it ends. After a normal stop they don't. The fix belongs in node-pty
   ([node-pty#986](https://github.com/microsoft/node-pty/pull/986)).
 
 ## The screen on the host
@@ -82,6 +82,7 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
 ## Load
 
 - **Fast output takes the main thread, which every session shares**
-  ([0005](../adr/0005-run-sessions-through-the-pi-sdk.md)). `yes` came through at 27 MB/s and used all of it, though
-  timers ran at most 3 ms late. `pause()` stopped the output completely, so the host can wait until the output has been
-  sent ([xterm.js on flow control](https://xtermjs.org/docs/guides/flowcontrol/)).
+  ([0005](../adr/0005-run-sessions-through-the-pi-sdk.md)). Without a pause, `yes` used all of it. The host pauses the
+  shell until each read is on its screen: `yes` then used 28%, at 4 MB/s, and timers ran at most 15 ms late. `pause()`
+  stopped the output completely, so the host can also wait until the output has been sent
+  ([xterm.js on flow control](https://xtermjs.org/docs/guides/flowcontrol/)).
