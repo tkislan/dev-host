@@ -60,7 +60,7 @@ await test(
 );
 
 await test(
-  "sends the checkout's git status, lists the folder it was started in, and exits with code 0 after SIGTERM",
+  "sends the checkout's git status, lists the folder it was started in, finds no pull request, and exits with code 0 after SIGTERM",
   TIMEOUT,
   async (t) => {
     const directory = temporaryDirectory(t);
@@ -79,6 +79,8 @@ await test(
         ],
       },
     });
+    sendCall(socket, 2, "readPullRequest", { directory: "." });
+    assert.deepEqual(await receiveMessage(socket), { jsonrpc: "2.0", id: 2, result: null });
 
     host.kill("SIGTERM");
     assert.equal((await receiveFrame(socket)).opcode, CLOSE);
@@ -227,6 +229,26 @@ await test(
     assert(existsSync(join(directory, "ended")), "The host didn't wait for the shell");
   },
 );
+
+await test("stops a running gh after SIGTERM instead of waiting for it", TIMEOUT, async (t) => {
+  const directory = temporaryDirectory(t);
+  write(directory, { gh: "#!/bin/sh\ntouch started; sleep 1; touch survived\n" });
+  chmodSync(join(directory, "gh"), 0o755);
+  const environment = { PATH: `${directory}:${process.env.PATH}` };
+  const { host, socket } = await startHost(t, directory, "info", environment);
+  await confirmRegistration(socket);
+  sendCall(socket, 1, "readPullRequest", { directory: "." });
+  while (!existsSync(join(directory, "started"))) {
+    await delay(10, undefined, { signal: t.signal });
+  }
+
+  host.kill("SIGTERM");
+  assert.equal((await receiveFrame(socket)).opcode, CLOSE);
+  socket.end();
+  assert.deepEqual(await once(host, "exit"), [0, null]);
+
+  assert(!existsSync(join(directory, "survived")));
+});
 
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));

@@ -6,8 +6,9 @@ commit of the git checkout it was started in, and the app lists the machine as o
 that folder with a prompt, send further prompts to any of the folder's sessions, list them, and read what was said and
 done in each. A prompt for a working agent waits until the agent has finished. The app can also list, read, write and
 delete files and directories on the machine, and change its git checkouts: stage, reject and commit files, pull, push,
-switch branches, and use git's stash. It can open terminals too: login shells in the folder that the host was started
-in. A terminal stays open while nobody looks at it, until its shell exits or the host stops.
+switch branches, and use git's stash. For a checkout's current branch, it can read the pull request on GitHub. It can open
+terminals too: login shells in the folder that the host was started in. A terminal stays open while nobody looks at it,
+until its shell exits or the host stops.
 
 ## Start it
 
@@ -25,7 +26,8 @@ Paste the key, press Enter and Ctrl-D, and install the dependencies, in this rep
 npm ci --omit=dev
 ```
 
-The git actions need git 2.37 or later, and `timeout` from coreutils, which macOS doesn't have.
+The git actions need git 2.37 or later, and `timeout` from coreutils, which macOS doesn't have. Reading a pull request
+needs GitHub's command line tool [`gh`](https://cli.github.com), installed, and signed in to GitHub by the host's user.
 
 Sessions use the model provider, the default model, the extensions and most other settings that Pi has on the machine.
 Pi's `httpProxy` and `sessionDir` settings and its MCP servers don't apply. Pi's variables `PI_CODING_AGENT_DIR` and
@@ -58,7 +60,8 @@ checkout: start Pi in it and enter `/trust`.
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
 later. Ctrl-C or SIGTERM stops it. That ends the running sessions and the open terminals, drops the prompts that
-still wait in the sessions, and interrupts running git actions, as Ctrl-C does in a terminal.
+still wait in the sessions, and interrupts running git actions, as Ctrl-C does in a terminal. It also stops a `gh` that
+is still reading a pull request.
 
 The host logs to stdout, errors included, one JSON object per line with `time`, `level` and `message`. It keeps running
 when the program that reads the log ends. Closing the terminal it runs in stops it.

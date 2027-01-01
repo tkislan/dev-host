@@ -1,6 +1,8 @@
 # 0019: Read GitHub through the user's `gh`
 
-- Status: Accepted
+- Status: Accepted, extended by
+  [pi-mission-control's 0057](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0057-read-a-branchs-pull-request.md),
+  which says when the host looks up a pull request, and how it reaches the app
 - Date: 2026-12-30
 
 ## Context

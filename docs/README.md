@@ -27,7 +27,8 @@ which made the host.
 - [0016: Update dependencies with Renovate, minor and patch versions in one pull request](adr/0016-update-dependencies-with-renovate.md)
 - [0017: Read the environment in one config service, with TypeBox](adr/0017-read-the-environment-in-one-config-service.md)
 - [0018: Queue further prompts in Pi, and open a session again for each run](adr/0018-queue-prompts-in-pi.md)
-- [0019: Read GitHub through the user's `gh`](adr/0019-read-github-through-gh.md)
+- [0019: Read GitHub through the user's `gh`](adr/0019-read-github-through-gh.md), extended by
+  [pi-mission-control's 0057](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0057-read-a-branchs-pull-request.md)
 - [0020: Run terminals with node-pty and a screen on the host](adr/0020-run-terminals-with-node-pty.md)
 
 ## Knowledge
@@ -67,5 +68,3 @@ which made the host.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).
-- What makes the host look up a pull request, and which messages carry it to the app? `GitHubService` can read one
-  ([0019](adr/0019-read-github-through-gh.md)), but nothing calls it yet.
