@@ -72,17 +72,21 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
     starts, which the shell doesn't notice.
 - **A sequence with a huge count blocks the main thread.** `ESC [100000000b`, which repeats a character, took 7.6
   seconds and 470 MB. With a count of 2 billion, seven of the sequences that take one needed more than 4 seconds: `b`,
-  `I`, `L`, `M`, `S`, `T` and `Z`. The others took 1 or 2 ms. Real programs don't send such counts, but a file made for
-  this can, so the host skips these seven when the count is larger than the window.
+  `I`, `L`, `M`, `S`, `T` and `Z`. The others took 1 or 2 ms. A file made for this can hold such
+  counts, so the host skips these seven when the count is larger than the window. vim sends one that is a little too
+  large right after the window got smaller, such as `ESC [25L` with 21 rows, and then draws everything again.
+- **A long list of colors blocks it too.** xterm.js handles OSC 4 at its end, in quadratic time: 400 KB took between 5
+  and more than 20 seconds. The host skips OSC 4, because its screen doesn't show colors. Long sequences of the other
+  kinds took less than 0.1 seconds (12 more OSC numbers, DCS, APC and CSI, 400 KB each).
 - **xterm.js lets other work run only between two writes**, and one read from the shell can have 47 KB. Full of `ESC c`,
-  the slowest sequence that is left, 64 KB in one write blocked for 0.9 seconds in a window of 80 x 24 and 6.3 in one of
-  300 x 100. The host therefore writes pieces of 512 characters: the longest block was 19 and 90 ms, and all of it took
-  about as long as before. With pieces of 4 KB it was 77 and 422 ms.
+  the slowest short sequence that is left, 64 KB in one write blocked for 0.9 seconds in a window of 80 x 24 and 6.3 in
+  one of 300 x 100. The host therefore writes pieces of 512 characters: the longest block was 19 and 90 ms, and all of
+  it took about as long as before. With pieces of 4 KB it was 77 and 422 ms.
 
 ## Load
 
 - **Fast output takes the main thread, which every session shares**
   ([0005](../adr/0005-run-sessions-through-the-pi-sdk.md)). Without a pause, `yes` used all of it. The host pauses the
-  shell until each read is on its screen: `yes` then used 28%, at 4 MB/s, and timers ran at most 15 ms late. `pause()`
-  stopped the output completely, so the host can also wait until the output has been sent
+  shell until each read is on its screen: `yes` then used 28% (47% on a busy machine), at 4 MB/s, and timers ran at most
+  15 ms late. `pause()` stopped the output completely, so the host can also wait until the output has been sent
   ([xterm.js on flow control](https://xtermjs.org/docs/guides/flowcontrol/)).

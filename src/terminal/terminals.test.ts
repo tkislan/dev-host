@@ -94,7 +94,11 @@ await test(
   "completes an escape sequence that the app attaches in the middle of",
   TIMEOUT,
   async (t) => {
-    type(`sh -c 'printf "begun\\033[3"; until [ -e go ]; do sleep 0.01; done; printf 1mred'\n`);
+    const wait = (file: string) => `until [ -e ${file} ]; do sleep 0.01; done`;
+    const program = `printf "begun\\033"; ${wait("more")}; printf "[3"; ${wait("go")}; printf 1mred`;
+    type(`sh -c '${program}'\n`);
+    await waitForOutput(t, /begun.$/);
+    writeFileSync(join(directory, "more"), "");
     await waitForOutput(t, /begun.\[3$/);
 
     send.mock.resetCalls();
@@ -198,12 +202,13 @@ await test(
 );
 
 await test(
-  "isn't held up by huge counts, but takes one as wide as the window",
+  "isn't held up by huge counts or a long list of colors, but takes a count as wide as the window",
   TIMEOUT,
   async (t) => {
     // Without a limit, each of them takes longer than the test waits.
     type("printf 'x\\033[200000000b\\033[2147483647I\\033[200000000Z'\n");
     type("printf '\\033[10000000L\\033[10000000M\\033[10000000S\\033[10000000T'\n");
+    type("printf '\\033]4'; printf ';1;a%.0s' $(seq 200000); printf '\\007'\n");
     type("printf '\\033[2J\\033[Hx\\033[79b\\r\\n'; expr 1111111 + 2222222\n");
     await waitForOutput(t, /3333333/);
 

@@ -117,7 +117,6 @@ export class Terminals implements IHostService {
     });
   }
 
-  /** Returns `undefined` when the system refuses another process. */
   private open({ id, columns, rows }: TerminalSize): Terminal | undefined {
     let shell: IPty;
     try {
@@ -212,7 +211,6 @@ export class Terminals implements IHostService {
   }
 }
 
-/** What shows the terminal in a browser as it is now, whatever the browser showed before. */
 function redraw({ screen, serializer, cursor, unfinished }: Terminal): string {
   const { cursorX, cursorY } = screen.buffer.active;
   // The serializer puts the cursor a column too far left when the last row is full, as in tmux.
@@ -245,6 +243,8 @@ function createScreen(columns: number, rows: number, answer: (text: string) => v
     }
     return data === "?";
   });
+  // xterm.js can take minutes for a long list of colors, which a screen without a display doesn't need.
+  screen.parser.registerOscHandler(4, () => true);
   // xterm.js misses that the window has got smaller before a full-screen program starts, and throws later.
   screen.buffer.onBufferChange(({ type }) => {
     if (type === "alternate") {
@@ -260,7 +260,7 @@ function createScreen(columns: number, rows: number, answer: (text: string) => v
     });
   }
   for (const final of ["L", "M", "S", "T", "b", "I", "Z"]) {
-    // Skips a count above the screen's size, which no program needs. xterm.js can take minutes for one.
+    // Skips a count above the screen's size, because xterm.js can take minutes for a huge one.
     screen.parser.registerCsiHandler({ final }, ([count]) => {
       const size = "LMST".includes(final) ? screen.rows : screen.cols;
       return typeof count === "number" && count > size;
