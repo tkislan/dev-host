@@ -58,7 +58,7 @@ checkout: start Pi in it and enter `/trust`.
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
 later. Ctrl-C or SIGTERM stops it. That ends the running sessions, drops the prompts that still wait in them, and
-interrupts running git actions, as Ctrl-C does in a terminal.
+interrupts running git actions, as Ctrl-C does in a terminal. It also stops a `gh` that is still reading a pull request.
 
 The host logs to stdout, errors included, one JSON object per line with `time`, `level` and `message`. It keeps running
 when the program that reads the log ends. Closing the terminal it runs in stops it.

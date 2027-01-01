@@ -202,6 +202,26 @@ while [ -d .git ]; do sleep 0.1; done
   },
 );
 
+await test("stops a running gh after SIGTERM instead of waiting for it", TIMEOUT, async (t) => {
+  const directory = temporaryDirectory(t);
+  write(directory, { gh: "#!/bin/sh\ntouch started; sleep 1; touch survived\n" });
+  chmodSync(join(directory, "gh"), 0o755);
+  const environment = { PATH: `${directory}:${process.env.PATH}` };
+  const { host, socket } = await startHost(t, directory, "info", environment);
+  await confirmRegistration(socket);
+  sendCall(socket, 1, "readPullRequest", { directory: "." });
+  while (!existsSync(join(directory, "started"))) {
+    await delay(10, undefined, { signal: t.signal });
+  }
+
+  host.kill("SIGTERM");
+  assert.equal((await receiveFrame(socket)).opcode, CLOSE);
+  socket.end();
+  assert.deepEqual(await once(host, "exit"), [0, null]);
+
+  assert(!existsSync(join(directory, "survived")));
+});
+
 await test("stays connected when the reader of its output goes away", TIMEOUT, async (t) => {
   const { host, socket } = await startHost(t, temporaryDirectory(t));
 

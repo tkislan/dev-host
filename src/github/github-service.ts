@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
-import type { ILogger } from "../common/types.ts";
+import type { IHostService, ILogger } from "../common/types.ts";
 import type { IGitHubHandler } from "../connection/types.ts";
 import { CLEARED_GIT_VARIABLES } from "../git/git-service.ts";
 import type { PullRequest } from "../protocol/host-response.schema.d.ts";
@@ -35,11 +35,19 @@ const VIEW = ["pr", "view", "--json", Object.keys(outputSchema.properties).join(
 
 const execFileAsync = promisify(execFile);
 
-export class GitHubService implements IGitHubHandler {
+export class GitHubService implements IGitHubHandler, IHostService {
   private readonly logger: ILogger;
+  private readonly stop = new AbortController();
 
   constructor(logger: ILogger) {
     this.logger = logger;
+  }
+
+  activate(): void {}
+
+  /** Stops the running lookups, which then finish with null. */
+  dispose(): void {
+    this.stop.abort();
   }
 
   /**
@@ -49,7 +57,9 @@ export class GitHubService implements IGitHubHandler {
    */
   async readPullRequest({ directory }: GitDirectoryParams): Promise<PullRequest | null> {
     try {
-      const { state, isDraft, reviewDecision, ...rest } = parseOutput(await view(directory));
+      const { state, isDraft, reviewDecision, ...rest } = parseOutput(
+        await view(directory, this.stop.signal),
+      );
       return {
         ...rest,
         state: state === "OPEN" && isDraft ? "draft" : STATES[state],
@@ -62,7 +72,7 @@ export class GitHubService implements IGitHubHandler {
   }
 }
 
-async function view(directory: string): Promise<string> {
+async function view(directory: string, signal: AbortSignal): Promise<string> {
   try {
     const { stdout } = await execFileAsync("gh", VIEW, {
       cwd: directory,
@@ -75,6 +85,7 @@ async function view(directory: string): Promise<string> {
         GH_FORCE_TTY: undefined,
       },
       timeout: TIMEOUT_MS,
+      signal,
     });
     return stdout;
   } catch (error) {
