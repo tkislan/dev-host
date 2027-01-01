@@ -1,6 +1,6 @@
 # Running terminals in the host
 
-Tried on 2026-12-21, 2026-12-22 and 2026-12-31 on Linux x64 with `node-pty` 1.2.0-beta.19, `@xterm/headless` 6.0.0 and
+Tried from 2026-12-21 to 2027-01-01 on Linux x64 with `node-pty` 1.2.0-beta.19, `@xterm/headless` 6.0.0 and
 `@xterm/addon-serialize` 0.14.0, on Node 22.19.0 and 26.15.1. Where no version is named, both did the same. Why the
 host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
 
@@ -58,9 +58,14 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
     `start argument out of range`. vim ended the host that way in 3 of 10 combinations of sizes and edits, and left a
     wrong screen on the host in 5 more. The host therefore resizes its screen by a row and back when such a program
     starts, which the shell doesn't notice.
-- **A sequence with a huge count blocks the main thread**, and nothing prevents that. `ESC [100000000b`, which repeats a
-  character, took 7.6 seconds and 470 MB. Counts of 2 billion to insert, delete or scroll lines weren't done after 15
-  seconds. Real programs don't send such counts, but a file made for this can.
+- **A sequence with a huge count blocks the main thread.** `ESC [100000000b`, which repeats a character, took 7.6 seconds
+  and 470 MB. With a count of 2 billion, seven of the sequences that take one needed more than 4 seconds: `b`, `I`, `L`,
+  `M`, `S`, `T` and `Z`. The others took 1 or 2 ms. Real programs don't send such counts, but a file made for this can, so
+  the host skips these seven when the count is larger than the window.
+- **xterm.js lets other work run only between two writes**, and one read from the shell can have 47 KB. Full of `ESC c`,
+  the slowest sequence that is left, 64 KB in one write blocked for 0.9 seconds in a window of 80 x 24 and 6.3 in one of
+  300 x 100. The host therefore writes pieces of 512 characters: the longest block was 19 and 90 ms, and all of it took as
+  long as before. With pieces of 4 KB it was 77 and 422 ms.
 
 ## Load
 

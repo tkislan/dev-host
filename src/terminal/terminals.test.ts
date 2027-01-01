@@ -157,6 +157,22 @@ await test(
   },
 );
 
+await test(
+  "isn't held up by huge counts, but takes one as wide as the window",
+  TIMEOUT,
+  async (t) => {
+    // Without a limit, each of them takes longer than the test waits.
+    type("printf 'x\\033[200000000b\\033[2147483647I\\033[200000000Z'\n");
+    type("printf '\\033[10000000L\\033[10000000M\\033[10000000S\\033[10000000T'\n");
+    type("printf '\\033[2J\\033[Hx\\033[79b\\r\\n'; expr 1111111 + 2222222\n");
+    await waitForOutput(t, /3333333/);
+
+    send.mock.resetCalls();
+    notify("attachTerminal", SIZE);
+    await waitForOutput(t, /x{80}/);
+  },
+);
+
 await test("kills a shell that ignores the signal to end", TIMEOUT, async (t) => {
   type(`exec sh -c 'trap "" HUP; echo "pid $$"; exec sleep 20'\n`);
   const [, pid] = await waitForOutput(t, /pid (\d+)/);

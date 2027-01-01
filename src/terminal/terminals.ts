@@ -12,6 +12,8 @@ const SCROLLBACK_LINES = 1_000;
 const MAX_UNSENT_BYTES = 256 * 1024;
 const UNSENT_CHECK_MS = 20;
 const END_LIMIT_MS = 2_000;
+// xterm.js lets the sessions have their turn only between two writes.
+const PIECES = /[^]{1,512}/g;
 const CLEAR = "\x1bc";
 // The serializer leaves out the format of mouse reports. Programs that read the mouse ask for this one.
 const SGR_MOUSE_REPORTS = "\x1b[?1006h";
@@ -123,7 +125,10 @@ export class Terminals implements IHostService {
     this.terminals.set(id, terminal);
     shell.onData((data) => {
       shell.pause();
-      screen.write(data, () => {
+      for (const piece of data.match(PIECES) ?? []) {
+        screen.write(piece);
+      }
+      screen.write("", () => {
         if (terminal.attached) {
           this.sendOutput(id, data);
         }
@@ -207,6 +212,13 @@ function createScreen(columns: number, rows: number, answer: (text: string) => v
     screen.parser.registerCsiHandler({ prefix, final: "J" }, ([mode]) => {
       const { cursorX, cursorY, length } = screen.buffer.active;
       return mode === 1 && cursorX >= screen.cols - 1 && cursorY === length - 1;
+    });
+  }
+  for (const final of ["L", "M", "S", "T", "b", "I", "Z"]) {
+    // Skips a count above the screen's size, which no program needs. xterm.js can take minutes for one.
+    screen.parser.registerCsiHandler({ final }, ([count]) => {
+      const size = "LMST".includes(final) ? screen.rows : screen.cols;
+      return typeof count === "number" && count > size;
     });
   }
   return { screen, serializer };
