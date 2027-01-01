@@ -17,11 +17,19 @@ const PIECES = /[^]{1,512}/g;
 const CLEAR = "\x1bc";
 // The serializer leaves out the format of mouse reports. Programs that read the mouse ask for this one.
 const SGR_MOUSE_REPORTS = "\x1b[?1006h";
+// What can follow ESC in an escape sequence that isn't complete.
+const SEQUENCE_START = /^(?:\[[0-?]*[ -/]*|[\]PX^_]\P{Cc}*|[ -/]*)$/u;
+// A picture or a broken file can hold megabytes before its end.
+const MAX_SEQUENCE_LENGTH = 64 * 1024;
 
 interface Terminal {
   shell: IPty;
   screen: headless.Terminal;
   serializer: SerializeAddon;
+  /** The sequence that shows or hides the cursor, as the program last asked for. */
+  cursor: string;
+  /** The start of an escape sequence at the end of the last output, or "". */
+  unfinished: string;
   attached: boolean;
   resuming: NodeJS.Timeout | undefined;
   ended: PromiseWithResolvers<void>;
@@ -102,7 +110,7 @@ export class Terminals implements IHostService {
     // Its callback runs between two pieces of output, so the app gets each piece in the redraw or after it.
     terminal.screen.write("", () => {
       terminal.attached = true;
-      this.sendOutput(id, CLEAR + terminal.serializer.serialize() + SGR_MOUSE_REPORTS);
+      this.sendOutput(id, redraw(terminal));
     });
   }
 
@@ -118,10 +126,21 @@ export class Terminals implements IHostService {
       shell,
       screen,
       serializer,
+      cursor: "\x1b[?25h",
+      unfinished: "",
       attached: false,
       resuming: undefined,
       ended: Promise.withResolvers(),
     };
+    // The serializer leaves out a hidden cursor, and the browser's xterm.js keeps one hidden through the reset.
+    for (const final of ["h", "l"]) {
+      screen.parser.registerCsiHandler({ prefix: "?", final }, (settings) => {
+        if (settings.includes(25)) {
+          terminal.cursor = `\x1b[?25${final}`;
+        }
+        return false;
+      });
+    }
     this.terminals.set(id, terminal);
     shell.onData((data) => {
       shell.pause();
@@ -129,6 +148,7 @@ export class Terminals implements IHostService {
         screen.write(piece);
       }
       screen.write("", () => {
+        terminal.unfinished = unfinishedSequence(terminal.unfinished + data);
         if (terminal.attached) {
           this.sendOutput(id, data);
         }
@@ -179,6 +199,20 @@ export class Terminals implements IHostService {
   private sendOutput(id: string, data: string): void {
     this.app.send({ jsonrpc: "2.0", method: "terminalOutput", params: { id, data } });
   }
+}
+
+/** What shows the terminal in a browser as it is now, whatever the browser showed before. */
+function redraw({ screen, serializer, cursor, unfinished }: Terminal): string {
+  const { cursorX, cursorY } = screen.buffer.active;
+  // The serializer puts the cursor a column too far left when the last row is full, as in tmux.
+  const position = cursorX < screen.cols ? `\x1b[${cursorY + 1};${cursorX + 1}H` : "";
+  return CLEAR + serializer.serialize() + position + SGR_MOUSE_REPORTS + cursor + unfinished;
+}
+
+function unfinishedSequence(output: string): string {
+  const recent = output.slice(-MAX_SEQUENCE_LENGTH);
+  const start = recent.lastIndexOf("\x1b");
+  return start >= 0 && SEQUENCE_START.test(recent.slice(start + 1)) ? recent.slice(start) : "";
 }
 
 function createScreen(columns: number, rows: number, answer: (text: string) => void) {

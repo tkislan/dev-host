@@ -43,8 +43,15 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
 - **A second viewer can get the current screen instead of the whole output.** The host feeds the output to
   `@xterm/headless` too, and `serialize()` returns the screen as text. With `less` open full-screen, 331 bytes
   restored it exactly.
-- **`serialize()` leaves out some of a program's settings**: the format of mouse reports (`ESC [?1006h`), the scroll
-  region, and a hidden cursor.
+- **`serialize()` doesn't give everything that a browser needs.** It leaves out the format of mouse reports
+  (`ESC [?1006h`), the scroll region, a hidden cursor, and the start of an escape sequence that the last output ended in.
+  And it puts the cursor a column too far left when the last row is full, as with `tmux`'s status line. The host adds all
+  of these to the redraw but the scroll region:
+  - During colored output, 2,820 of 2,820 redraws with the output after them gave the right screen in xterm.js, and 3 of
+    892 a wrong one before. The host looks for the unfinished sequence only in the last 64 KB. A picture is one sequence
+    of megabytes, and searching all of it on every read took 2.6 seconds for 20 MB.
+  - The host follows only `ESC [?25h` and `ESC [?25l` for the cursor. `reset` shows a hidden one with `ESC [!p`, and the
+    next redraw hides it again.
 - **The headless screen answers programs' questions, but not those about colors.** It gave the cursor's position, the
   device attributes and the state of a mode. For OSC 4, 10, 11 and 12 it sent nothing, while xterm.js in Chromium
   answered all four.
@@ -58,14 +65,14 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
     `start argument out of range`. vim ended the host that way in 3 of 10 combinations of sizes and edits, and left a
     wrong screen on the host in 5 more. The host therefore resizes its screen by a row and back when such a program
     starts, which the shell doesn't notice.
-- **A sequence with a huge count blocks the main thread.** `ESC [100000000b`, which repeats a character, took 7.6 seconds
-  and 470 MB. With a count of 2 billion, seven of the sequences that take one needed more than 4 seconds: `b`, `I`, `L`,
-  `M`, `S`, `T` and `Z`. The others took 1 or 2 ms. Real programs don't send such counts, but a file made for this can, so
-  the host skips these seven when the count is larger than the window.
+- **A sequence with a huge count blocks the main thread.** `ESC [100000000b`, which repeats a character, took 7.6
+  seconds and 470 MB. With a count of 2 billion, seven of the sequences that take one needed more than 4 seconds: `b`,
+  `I`, `L`, `M`, `S`, `T` and `Z`. The others took 1 or 2 ms. Real programs don't send such counts, but a file made for
+  this can, so the host skips these seven when the count is larger than the window.
 - **xterm.js lets other work run only between two writes**, and one read from the shell can have 47 KB. Full of `ESC c`,
   the slowest sequence that is left, 64 KB in one write blocked for 0.9 seconds in a window of 80 x 24 and 6.3 in one of
-  300 x 100. The host therefore writes pieces of 512 characters: the longest block was 19 and 90 ms, and all of it took as
-  long as before. With pieces of 4 KB it was 77 and 422 ms.
+  300 x 100. The host therefore writes pieces of 512 characters: the longest block was 19 and 90 ms, and all of it took
+  about as long as before. With pieces of 4 KB it was 77 and 422 ms.
 
 ## Load
 

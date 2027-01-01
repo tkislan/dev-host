@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test, type Mock, type TestContext } from "node:test";
@@ -77,6 +77,32 @@ await test("shows the same shell when the app opens a terminal again", TIMEOUT, 
   notify("openTerminal", SIZE);
   await waitForOutput(t, /3333333/);
 });
+
+await test("shows the cursor as a full-screen program left it", TIMEOUT, async (t) => {
+  type(`sh -c 'printf "\\033[24;1H%080d\\033[5;7H\\033[?25l" 0; read -r answer'\n`);
+  await waitForOutput(t, /0{80}[^]*\[\?25l/);
+
+  send.mock.resetCalls();
+  notify("attachTerminal", SIZE);
+  await waitForOutput(t, /0{80}/);
+  assert(output().includes("\x1b[5;7H"), "Typed text would appear in the wrong column");
+  assert(output().includes("\x1b[?25l"), "A hidden cursor would appear");
+});
+
+await test(
+  "completes an escape sequence that the app attaches in the middle of",
+  TIMEOUT,
+  async (t) => {
+    type(`sh -c 'printf "begun\\033[3"; until [ -e go ]; do sleep 0.01; done; printf 1mred'\n`);
+    await waitForOutput(t, /begun.\[3$/);
+
+    send.mock.resetCalls();
+    notify("attachTerminal", SIZE);
+    await waitForOutput(t, /begun/);
+    writeFileSync(join(directory, "go"), "");
+    await waitForOutput(t, /\[31mred/);
+  },
+);
 
 await test(
   "sends a shell's last output before the terminal's end and a list without it, and opens no shell for a later attach",
