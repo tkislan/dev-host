@@ -11,7 +11,7 @@ import type {
   SendPromptParams,
   SessionParams,
   StartSessionParams,
-} from "../protocol/server-request.schema.d.ts";
+} from "../protocol/server-message.schema.d.ts";
 import { toTranscript } from "./transcript.ts";
 import type { ISession, ISessionFactory } from "./types.ts";
 

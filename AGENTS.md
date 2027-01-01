@@ -64,7 +64,7 @@ in `.nvmrc` and on 22.19.0, the oldest supported one. After changing a `uses:` l
 
 `npm start` runs Node with `exec`, because the shell that npm starts doesn't pass SIGTERM on to it.
 
-Each of the four schema files in `protocol/` is a copy of the file with the same name in
+Each of the three schema files in `protocol/` is a copy of the file with the same name in
 [pi-mission-control's `crates/protocol/`](https://github.com/tkislan/pi-mission-control/tree/main/crates/protocol).
 Change it there first, copy it from a merged commit, and name that commit in the commit message. The types in
 `src/protocol/` are generated from the copies, and CI fails when they don't match.

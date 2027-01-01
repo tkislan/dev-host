@@ -4,7 +4,7 @@ import type { IHostService, ILogger } from "../common/types.ts";
 import type { IConfig } from "../config/config.ts";
 import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
-import { parseServerNotification } from "./incoming.ts";
+import { parseMessage } from "./incoming.ts";
 import type {
   IAppConnection,
   IConnectionOptions,
@@ -89,14 +89,13 @@ export class AppConnection implements IAppConnection, IHostService {
         onRegistered: () => {
           this.registeredSocket = socket;
           socket.addEventListener("message", ({ data }) => {
-            const notification =
-              typeof data === "string" ? parseServerNotification(data) : undefined;
-            if (notification === undefined) {
+            const message = parseMessage(data);
+            if (message?.type === "call") {
               this.track(
-                answerCall(socket, this.files, this.sessions, this.git, this.github, data),
+                answerCall(socket, this.files, this.sessions, this.git, this.github, message),
               );
-            } else {
-              this.events.emit("notification", notification);
+            } else if (message !== undefined) {
+              this.events.emit("notification", message);
             }
           });
           this.events.emit("registered");
@@ -155,7 +154,8 @@ async function registerAndWaitForEnd(
   }, registrationTimeoutMs);
 
   function receive({ data }: MessageEvent): void {
-    if (typeof data === "string" && parseServerNotification(data)?.method === "registered") {
+    const message = parseMessage(data);
+    if (message?.type === "notification" && message.method === "registered") {
       socket.removeEventListener("message", receive);
       clearTimeout(registrationTimeout);
       logger.info(`Connected as ${registration.name}`);

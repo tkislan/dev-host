@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fakeLogger } from "../common/fake-logger.ts";
 import { startServices } from "../common/start-services.ts";
 import type { ILogger } from "../common/types.ts";
-import type { ServerNotification } from "../protocol/server-notification.schema.d.ts";
+import type { ServerNotification } from "../protocol/server-message.schema.d.ts";
 import { createConnectionContainer, REGISTRATION } from "./connection-test-container.ts";
 import {
   accept,
@@ -17,6 +17,7 @@ import {
   receiveFrame,
   receiveMessage,
   REGISTERED,
+  sendCall,
   sendFrame,
   sendNotification,
   startFakeApp,
@@ -142,7 +143,7 @@ await test(
 );
 
 await test(
-  "passes on the notifications that match the schema, and counts what is unsent",
+  "passes on the notifications that match the schema, tells them from calls by their type, and counts what is unsent",
   TIMEOUT,
   async (t) => {
     const { connection, services } = startConnection(fakeLogger(), 5_000);
@@ -160,11 +161,14 @@ await test(
     const params = { id: "a", columns: 80, rows: 24 };
     sendNotification(socket, "openTerminal", { ...params, columns: 0 });
     sendNotification(socket, "unknown", params);
-    sendNotification(socket, "openTerminal", params);
+    const notification = { type: "notification", jsonrpc: "2.0", method: "openTerminal", params };
+    sendFrame(socket, TEXT, JSON.stringify({ ...notification, id: 1 }));
     await assertNothingSent(socket);
+    sendCall(socket, 2, "openTerminal", params);
+    assert.partialDeepStrictEqual(await receiveMessage(socket), { id: 2, error: { code: -32601 } });
     assert.deepEqual(
       notified.mock.calls.map((call) => call.arguments),
-      [[{ jsonrpc: "2.0", method: "openTerminal", params }]],
+      [[{ ...notification, id: 1 }]],
     );
 
     assert.equal(connection.unsentBytes, 0);

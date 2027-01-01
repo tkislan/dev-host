@@ -1,0 +1,1105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ServerMessage",
+  "description": "Anything that the server sends to a host. `type` says whether the host has to answer.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "call"
+        }
+      },
+      "$ref": "#/$defs/ServerRequest",
+      "required": [
+        "type"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "notification"
+        }
+      },
+      "$ref": "#/$defs/ServerNotification",
+      "required": [
+        "type"
+      ]
+    }
+  ],
+  "$defs": {
+    "GitCheckoutParams": {
+      "description": "The branch to switch to, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "branch": {
+          "description": "A local branch, or one that git knows from a remote, without the remote's name.",
+          "type": "string"
+        },
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "filesInTheWay": {
+          "description": "What to do with changed, new or ignored files that the branch would overwrite. Without it, they\nstop the checkout.\n- `stash`: puts them into the stash and leaves them there. It doesn't keep a `git rm --cached`, and\n  makes no entry when they have no other change.\n- `merge`: combines them with the branch's versions, and drops a staged version that differs from\n  the one on disk. Fails before the switch when one is staged as deleted or renamed.\n- `discard`: replaces them with the branch's versions. The changes are gone for good.\n\nWhen the call fails, the files can already be in the stash.",
+          "$ref": "#/$defs/GitFilesInTheWay"
+        }
+      },
+      "required": [
+        "directory",
+        "branch"
+      ]
+    },
+    "GitCommitParams": {
+      "description": "The message of a new commit, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "message"
+      ]
+    },
+    "GitDirectoryParams": {
+      "description": "Names a git checkout, in a call's `params` or a REST request's query or body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory"
+      ]
+    },
+    "GitFilesInTheWay": {
+      "type": "string",
+      "enum": [
+        "stash",
+        "merge",
+        "discard"
+      ]
+    },
+    "GitPathsParams": {
+      "description": "Names files of a git checkout, in a call's `params` or a REST request's body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Relative to the checkout's root. Never empty: without paths, some git commands apply to every file.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "directory",
+        "paths"
+      ]
+    },
+    "GitStashParams": {
+      "description": "Names an entry of git's stash, in a call's `params` or a REST request's query or body.",
+      "type": "object",
+      "properties": {
+        "directory": {
+          "description": "The call applies to the checkout at or above this folder.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The `id` of a `GitStashEntry`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "directory",
+        "id"
+      ]
+    },
+    "PathParams": {
+      "description": "Names a file or directory, in a call's `params` or a REST request's query.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "RecursiveParams": {
+      "description": "Names a directory to create or delete, in a call's `params` or a REST request's query.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "recursive": {
+          "description": "Creates missing parents and accepts an existing directory, or deletes one with its contents.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "path",
+        "recursive"
+      ]
+    },
+    "SendPromptParams": {
+      "description": "The `params` of a `sendPrompt` call.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session, which can have ended.",
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ]
+    },
+    "ServerNotification": {
+      "description": "A JSON-RPC 2.0 notification from the server to a host.",
+      "oneOf": [
+        {
+          "description": "The server has accepted and saved the host's registration.",
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "registered"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc"
+          ]
+        },
+        {
+          "description": "Opens the terminal if there is none with this ID, and attaches to it.",
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "openTerminal"
+            },
+            "params": {
+              "$ref": "#/$defs/TerminalSize"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "params"
+          ]
+        },
+        {
+          "description": "Resizes the terminal, and starts sending its output. If it has ended, the host sends `terminalEnded` again.",
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "attachTerminal"
+            },
+            "params": {
+              "$ref": "#/$defs/TerminalSize"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "resizeTerminal"
+            },
+            "params": {
+              "$ref": "#/$defs/TerminalSize"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "params"
+          ]
+        },
+        {
+          "description": "Types into the terminal.",
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "writeTerminal"
+            },
+            "params": {
+              "$ref": "#/$defs/TerminalText"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "params"
+          ]
+        }
+      ]
+    },
+    "ServerRequest": {
+      "description": "A JSON-RPC 2.0 call from the server to a host.\n\nA relative path in `params` starts at the folder the host was started in. The `paths` of a git call\nstart at the checkout's root instead.",
+      "oneOf": [
+        {
+          "description": "Answered with a `DirectoryListing`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "listDirectory"
+            },
+            "params": {
+              "$ref": "#/$defs/PathParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `ReadFileResult`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "readFile"
+            },
+            "params": {
+              "$ref": "#/$defs/PathParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "writeFile"
+            },
+            "params": {
+              "$ref": "#/$defs/WriteFileParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "deleteFile"
+            },
+            "params": {
+              "$ref": "#/$defs/PathParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "createDirectory"
+            },
+            "params": {
+              "$ref": "#/$defs/RecursiveParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "deleteDirectory"
+            },
+            "params": {
+              "$ref": "#/$defs/RecursiveParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `StartedSession` once Pi has accepted the prompt.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "startSession"
+            },
+            "params": {
+              "$ref": "#/$defs/StartSessionParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null` once Pi has queued the prompt or started a run with it.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "sendPrompt"
+            },
+            "params": {
+              "$ref": "#/$defs/SendPromptParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `SessionList`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "listSessions"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id"
+          ]
+        },
+        {
+          "description": "Answered with a `SessionTranscript`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "readSession"
+            },
+            "params": {
+              "$ref": "#/$defs/SessionParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `GitChanges`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitListChanges"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `GitBranchList`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitListBranches"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitStage"
+            },
+            "params": {
+              "$ref": "#/$defs/GitPathsParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitUnstage"
+            },
+            "params": {
+              "$ref": "#/$defs/GitPathsParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitReject"
+            },
+            "params": {
+              "$ref": "#/$defs/GitPathsParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitCommit"
+            },
+            "params": {
+              "$ref": "#/$defs/GitCommitParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitPull"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitPush"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitSync"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `GitCheckoutResult`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitCheckout"
+            },
+            "params": {
+              "$ref": "#/$defs/GitCheckoutParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `GitStashList`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitListStash"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitDropStash"
+            },
+            "params": {
+              "$ref": "#/$defs/GitStashParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with `null`.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "gitRestoreStash"
+            },
+            "params": {
+              "$ref": "#/$defs/GitStashParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        },
+        {
+          "description": "Answered with a `PullRequest`, or with `null` when the host can't get one.",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "jsonrpc": {
+              "type": "string",
+              "enum": [
+                "2.0"
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "readPullRequest"
+            },
+            "params": {
+              "$ref": "#/$defs/GitDirectoryParams"
+            }
+          },
+          "required": [
+            "method",
+            "jsonrpc",
+            "id",
+            "params"
+          ]
+        }
+      ]
+    },
+    "SessionParams": {
+      "description": "The `params` of a `readSession` call.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Pi's own ID of the session.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "StartSessionParams": {
+      "description": "A prompt, as the `params` of a `startSession` call or the body of a REST request.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ]
+    },
+    "TerminalSize": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "id": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "columns",
+        "rows"
+      ]
+    },
+    "TerminalText": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "data"
+      ]
+    },
+    "WriteFileParams": {
+      "description": "The `params` of a `writeFile` call.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ]
+    }
+  }
+}

@@ -5,7 +5,7 @@ import { userInfo } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import type { IHostService } from "../common/types.ts";
 import type { IAppConnection } from "../connection/types.ts";
-import type { ServerNotification, TerminalSize } from "../protocol/server-notification.schema.d.ts";
+import type { ServerNotification, TerminalSize } from "../protocol/server-message.schema.d.ts";
 
 const SCROLLBACK_LINES = 1_000;
 // Typed keys and the sessions' messages wait behind what is unsent.

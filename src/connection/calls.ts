@@ -12,8 +12,8 @@ import type {
   SessionTranscript,
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
-import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
-import { parseCall, type IncomingCall } from "./incoming.ts";
+import type { ServerRequest } from "../protocol/server-message.schema.d.ts";
+import type { IncomingCall } from "./incoming.ts";
 import {
   FailedOperation,
   type IFilesHandler,
@@ -27,22 +27,15 @@ const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 const FAILED_OPERATION_CODE = 1;
 const UNKNOWN_CALL_CODE = -32601;
 
-/**
- * Answers the call in one message's data, if there is one. Rejects with a handler's error that isn't a
- * `FailedOperation`.
- */
+/** Rejects with a handler's error that isn't a `FailedOperation`. */
 export async function answerCall(
   socket: WebSocket,
   files: IFilesHandler,
   sessions: ISessionsHandler,
   git: IGitHandler,
   github: IGitHubHandler,
-  data: unknown,
+  call: IncomingCall,
 ): Promise<void> {
-  const call = typeof data === "string" ? parseCall(data) : undefined;
-  if (call === undefined) {
-    return;
-  }
   let text = JSON.stringify(await respond(files, sessions, git, github, call), toWellFormed);
   if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) {
     text = JSON.stringify(failure(call.id, "tooLarge", "The answer is above 4 MiB"));

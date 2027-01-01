@@ -22,7 +22,7 @@ import type {
   PathParams,
   RecursiveParams,
   WriteFileParams,
-} from "../protocol/server-request.schema.d.ts";
+} from "../protocol/server-message.schema.d.ts";
 
 // The app has the same limit.
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;

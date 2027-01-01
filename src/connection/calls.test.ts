@@ -70,7 +70,8 @@ await test(
       error: { code: 1, message: "There is no such file", data: "notFound" },
     });
     sendCall(socket, LARGEST_ID + 1, "readFile", { path: "missing" });
-    const binary = { jsonrpc: "2.0", id: 1, method: "readFile", params: { path: "missing" } };
+    const params = { path: "missing" };
+    const binary = { type: "call", jsonrpc: "2.0", id: 1, method: "readFile", params };
     sendFrame(socket, BINARY, JSON.stringify(binary));
     sendFrame(socket, TEXT, "null");
     sendCall(socket, 2, "renameFile", { path: "a" });

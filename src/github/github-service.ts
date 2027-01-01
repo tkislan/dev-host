@@ -6,7 +6,7 @@ import type { IHostService, ILogger } from "../common/types.ts";
 import type { IGitHubHandler } from "../connection/types.ts";
 import { CLEARED_GIT_VARIABLES } from "../git/git-service.ts";
 import type { PullRequest } from "../protocol/host-response.schema.d.ts";
-import type { GitDirectoryParams } from "../protocol/server-request.schema.d.ts";
+import type { GitDirectoryParams } from "../protocol/server-message.schema.d.ts";
 
 const TIMEOUT_MS = 30_000;
 

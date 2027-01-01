@@ -6,12 +6,18 @@
  */
 
 /**
+ * Anything that the server sends to a host. `type` says whether the host has to answer.
+ */
+export type ServerMessage = ServerRequest | ServerNotification;
+/**
  * A JSON-RPC 2.0 call from the server to a host.
  *
  * A relative path in `params` starts at the folder the host was started in. The `paths` of a git call
  * start at the checkout's root instead.
  */
-export type ServerRequest =
+export type ServerRequest = {
+  type: "call";
+} & (
   | {
       id: number;
       jsonrpc: "2.0";
@@ -154,7 +160,39 @@ export type ServerRequest =
       jsonrpc: "2.0";
       method: "readPullRequest";
       params: GitDirectoryParams;
-    };
+    }
+);
+/**
+ * A JSON-RPC 2.0 notification from the server to a host.
+ */
+export type ServerNotification = {
+  type: "notification";
+} & (
+  | {
+      jsonrpc: "2.0";
+      method: "registered";
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "openTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "attachTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "resizeTerminal";
+      params: TerminalSize;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "writeTerminal";
+      params: TerminalText;
+    }
+);
 
 /**
  * Names a file or directory, in a call's `params` or a REST request's query.
@@ -277,5 +315,14 @@ export interface GitStashParams {
   /**
    * The `id` of a `GitStashEntry`.
    */
+  id: string;
+}
+export interface TerminalSize {
+  columns: number;
+  id: string;
+  rows: number;
+}
+export interface TerminalText {
+  data: string;
   id: string;
 }

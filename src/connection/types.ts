@@ -13,7 +13,6 @@ import type {
   SessionTranscript,
   StartedSession,
 } from "../protocol/host-response.schema.d.ts";
-import type { ServerNotification } from "../protocol/server-notification.schema.d.ts";
 import type {
   GitCheckoutParams,
   GitCommitParams,
@@ -23,10 +22,11 @@ import type {
   PathParams,
   RecursiveParams,
   SendPromptParams,
+  ServerNotification,
   SessionParams,
   StartSessionParams,
   WriteFileParams,
-} from "../protocol/server-request.schema.d.ts";
+} from "../protocol/server-message.schema.d.ts";
 
 export interface IConnectionOptions {
   hostname: string;

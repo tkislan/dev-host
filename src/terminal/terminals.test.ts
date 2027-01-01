@@ -8,6 +8,7 @@ import { afterEach, beforeEach, mock, test, type Mock, type TestContext } from "
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { IAppConnection } from "../connection/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
+import type { TerminalSize } from "../protocol/server-message.schema.d.ts";
 import { Terminals } from "./terminals.ts";
 
 const TIMEOUT = { timeout: 10_000 };
@@ -37,7 +38,7 @@ beforeEach(() => {
   };
   terminals = new Terminals(directory, app);
   terminals.activate();
-  events.emit("notification", { jsonrpc: "2.0", method: "openTerminal", params: SIZE });
+  notify("openTerminal", SIZE);
 });
 
 afterEach(async () => {
@@ -58,8 +59,7 @@ await test(
     await waitForChecks(t, 1);
     assert.deepEqual(sent(), [list("a")]);
 
-    const params = { id: "a", columns: 100, rows: 30 };
-    events.emit("notification", { jsonrpc: "2.0", method: "attachTerminal", params });
+    notify("attachTerminal", { ...SIZE, columns: 100, rows: 30 });
     await waitForOutput(t, /3333333[^]*4444444/);
     assert(output().startsWith("\x1bc"), "The app would draw over the old screen");
     assert(output().includes("\x1b[?1006h"), "The mouse would stop working");
@@ -74,7 +74,7 @@ await test("shows the same shell when the app opens a terminal again", TIMEOUT, 
   await waitForOutput(t, /3333333/);
 
   send.mock.resetCalls();
-  events.emit("notification", { jsonrpc: "2.0", method: "openTerminal", params: SIZE });
+  notify("openTerminal", SIZE);
   await waitForOutput(t, /3333333/);
 });
 
@@ -94,7 +94,7 @@ await test(
     assert.deepEqual(sent().slice(-2), [ENDED, list()]);
 
     send.mock.resetCalls();
-    events.emit("notification", { jsonrpc: "2.0", method: "attachTerminal", params: SIZE });
+    notify("attachTerminal", SIZE);
     assert.deepEqual(sent(), [ENDED]);
   },
 );
@@ -103,7 +103,7 @@ await test("survives a resize at any moment while a shell ends", TIMEOUT, async 
   type("exit\n");
 
   while (!sent().some(({ method }) => method === "terminalEnded")) {
-    events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params: SIZE });
+    notify("resizeTerminal", SIZE);
     await nextTurn(undefined, { signal: t.signal });
   }
 });
@@ -126,8 +126,7 @@ await test(
   "tells a program the window's new size, where the cursor is, and that the background is black",
   TIMEOUT,
   async (t) => {
-    const params = { id: "a", columns: 100, rows: 30 };
-    events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params });
+    notify("resizeTerminal", { ...SIZE, columns: 100, rows: 30 });
     type(`sh -c 'stty size; printf "\\033[999;999H\\033[6n\\033]11;?\\007"; read -r answer'\n`);
 
     await waitForOutput(t, /30 100\r\n[^]*\[30;100R[^]*\]11;rgb:0000\/0000\/0000/);
@@ -148,15 +147,11 @@ await test(
   "survives a full-screen program that starts in a smaller window than before, which then grows",
   TIMEOUT,
   async (t) => {
-    const resize = (rows: number) => {
-      const params = { id: "a", columns: 80, rows };
-      events.emit("notification", { jsonrpc: "2.0", method: "resizeTerminal", params });
-    };
-    resize(10);
+    notify("resizeTerminal", { ...SIZE, rows: 10 });
     type("printf '\\033[?1049h'; seq 30; printf '\\033[H'; expr 1111111 + 2222222\n");
     await waitForOutput(t, /3333333/);
 
-    resize(24);
+    notify("resizeTerminal", SIZE);
     type("printf '\\033[20;24r\\033[24;1H\\n'; expr 2222222 + 2222222\n");
     await waitForOutput(t, /4444444/);
   },
@@ -173,10 +168,18 @@ await test("kills a shell that ignores the signal to end", TIMEOUT, async (t) =>
 
 function type(data: string): void {
   events.emit("notification", {
+    type: "notification",
     jsonrpc: "2.0",
     method: "writeTerminal",
     params: { id: "a", data },
   });
+}
+
+function notify(
+  method: "openTerminal" | "attachTerminal" | "resizeTerminal",
+  params: TerminalSize,
+): void {
+  events.emit("notification", { type: "notification", jsonrpc: "2.0", method, params });
 }
 
 function list(...ids: string[]): HostNotification {
