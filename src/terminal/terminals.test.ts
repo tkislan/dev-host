@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, mock, test, type Mock, type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { fakeLogger } from "../common/fake-logger.ts";
 import type { IAppConnection } from "../connection/types.ts";
 import type { HostNotification } from "../protocol/host-notification.schema.d.ts";
 import type { TerminalSize } from "../protocol/server-message.schema.d.ts";
@@ -36,7 +37,7 @@ beforeEach(() => {
       return unsentBytes();
     },
   };
-  terminals = new Terminals(directory, app);
+  terminals = new Terminals(directory, app, fakeLogger());
   terminals.activate();
   notify("openTerminal", SIZE);
 });

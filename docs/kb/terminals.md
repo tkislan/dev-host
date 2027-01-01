@@ -32,12 +32,16 @@ host uses them is in [0020](../adr/0020-run-terminals-with-node-pty.md).
   once the system's buffer is full. Lines of 4 KB pasted into `sleep` cost nothing, and 16 KB half a core or more until
   the program ended. From 8 KB on, Ctrl-C didn't reach the program either, so it has to be ended from another terminal.
 - **A missing shell or folder isn't an error.** The terminal shows `execvp(3) failed.` or `chdir(2) failed.` and ends.
-  Only when the system refuses another process does `spawn` throw: `forkpty(3) failed.`
+  Only when the system refuses another process does `spawn` throw: `forkpty(3) failed.` The host then logs that and ends
+  only the terminal. This was tried with `prlimit --nproc` on the host's process. No test covers it, because it would
+  need that limit on the tests' own process.
 - **`kill()` sends SIGHUP to the shell only, and the shell can go on.** bash ended within milliseconds, also with a
   program in the foreground. But it went on after `trap '' HUP`, and in 6 of 1,000 tries when the signal came right
   after a command. A second SIGHUP ended all 6.
 - **Programs that the host starts with `child_process` inherit the open terminals' file descriptors**, seen in
-  `/proc/self/fd` of such a program.
+  `/proc/self/fd` of such a program. If the host crashes while one of them goes on, such as a dev server that Pi started,
+  the terminals' shells go on unseen until it ends. After a normal stop they don't. The fix belongs in node-pty
+  ([node-pty#986](https://github.com/microsoft/node-pty/pull/986)).
 
 ## The screen on the host
 

@@ -3,7 +3,7 @@ import headless from "@xterm/headless";
 import { spawn, type IPty } from "node-pty";
 import { userInfo } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import type { IHostService } from "../common/types.ts";
+import type { IHostService, ILogger } from "../common/types.ts";
 import type { IAppConnection } from "../connection/types.ts";
 import type { ServerNotification, TerminalSize } from "../protocol/server-message.schema.d.ts";
 
@@ -42,11 +42,13 @@ interface Terminal {
 export class Terminals implements IHostService {
   private readonly directory: string;
   private readonly app: IAppConnection;
+  private readonly logger: ILogger;
   private readonly terminals = new Map<string, Terminal>();
 
-  constructor(directory: string, app: IAppConnection) {
+  constructor(directory: string, app: IAppConnection, logger: ILogger) {
     this.directory = directory;
     this.app = app;
+    this.logger = logger;
   }
 
   activate(): void {
@@ -115,13 +117,20 @@ export class Terminals implements IHostService {
     });
   }
 
-  private open({ id, columns, rows }: TerminalSize): Terminal {
-    const shell = spawn(loginShell(), ["-l"], {
-      cols: columns,
-      cwd: this.directory,
-      name: "xterm-256color",
-      rows,
-    });
+  /** Returns `undefined` when the system refuses another process. */
+  private open({ id, columns, rows }: TerminalSize): Terminal | undefined {
+    let shell: IPty;
+    try {
+      shell = spawn(loginShell(), ["-l"], {
+        cols: columns,
+        cwd: this.directory,
+        name: "xterm-256color",
+        rows,
+      });
+    } catch (error) {
+      this.logger.error("A terminal's shell can't be started", { error });
+      return undefined;
+    }
     const { screen, serializer } = createScreen(columns, rows, (answer) => shell.write(answer));
     const terminal: Terminal = {
       shell,

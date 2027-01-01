@@ -40,7 +40,7 @@ is in [the notes on terminals](../kb/terminals.md).
   xterm.js throws while it reads output ends the host. The two that are known are avoided, but another one would still
   end it.
 - A shell gets the host's environment, as a session's commands do. The API key isn't in it.
-- A shell or folder that is missing ends only the terminal, with the reason on its screen. When the system can't start
-  another process at all, the host ends, as after any failure that isn't expected.
+- A shell or folder that is missing ends only the terminal, with the reason on its screen. So does a system that refuses
+  another process, with the reason in the host's log.
 - The host installs 4 more packages, about 29 MB. Most of it is `node-pty`'s binaries for all platforms.
 - `node-pty` is a beta. Renovate offers the next betas of 1.2.0, and doesn't go back to 1.1.0.
