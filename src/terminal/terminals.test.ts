@@ -218,7 +218,7 @@ await test("kills a shell that ignores the signal to end", TIMEOUT, async (t) =>
 
   await terminals.dispose();
 
-  await t.waitFor(() => assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" }), WAIT);
+  assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
 });
 
 function type(data: string): void {

@@ -37,7 +37,7 @@ interface Terminal {
 
 /**
  * Runs login shells that stay open until they or the host end, and shows them to the app. `dispose()` lets the shells
- * end by themselves, and kills those that are left after 2 seconds.
+ * end by themselves, kills those that are left after 2 seconds, and waits for these as long again.
  */
 export class Terminals implements IHostService {
   private readonly directory: string;
@@ -57,13 +57,14 @@ export class Terminals implements IHostService {
   async dispose(): Promise<void> {
     this.app.events.off("registered", this.register);
     this.app.events.off("notification", this.receive);
-    const ended = [...this.terminals.values()].map((terminal) => {
-      terminal.shell.kill();
-      return terminal.ended.promise;
-    });
-    await Promise.race([Promise.all(ended), delay(END_LIMIT_MS, undefined, { ref: false })]);
-    for (const { shell } of this.terminals.values()) {
-      shell.kill("SIGKILL");
+    const ended = Promise.all(
+      [...this.terminals.values()].map((terminal) => terminal.ended.promise),
+    );
+    for (const signal of ["SIGHUP", "SIGKILL"]) {
+      for (const { shell } of this.terminals.values()) {
+        shell.kill(signal);
+      }
+      await Promise.race([ended, delay(END_LIMIT_MS, undefined, { ref: false })]);
     }
   }
 
