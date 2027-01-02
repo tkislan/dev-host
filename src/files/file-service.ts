@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Dirent, Stats } from "node:fs";
 import {
   lstat,
@@ -52,8 +53,8 @@ export class FileService implements IFilesHandler {
     return this.inTurn(() => readRegularFile(path));
   }
 
-  writeFile({ path, content }: WriteFileParams): Promise<null> {
-    return this.inTurn(() => writeRegularFile(path, content));
+  writeFile(params: WriteFileParams): Promise<null> {
+    return this.inTurn(() => writeRegularFile(params));
   }
 
   deleteFile({ path }: PathParams): Promise<null> {
@@ -119,7 +120,7 @@ async function readRegularFile(path: string): Promise<ReadFileResult> {
   return { content: await readFile(path, "base64") };
 }
 
-async function writeRegularFile(path: string, content: string): Promise<null> {
+async function writeRegularFile({ path, content, expectedSha256 }: WriteFileParams): Promise<null> {
   if (Buffer.byteLength(content, "base64") > MAX_CONTENT_BYTES) {
     throw new FailedOperation("tooLarge", "The content is above 2 MiB");
   }
@@ -132,8 +133,26 @@ async function writeRegularFile(path: string, content: string): Promise<null> {
   if (stats !== undefined) {
     assertRegularFile(stats, path);
   }
-  await writeFile(path, Buffer.from(content, "base64"));
+  const newContent = Buffer.from(content, "base64");
+  if (expectedSha256 !== undefined) {
+    if (stats === undefined || stats.size > MAX_CONTENT_BYTES) {
+      throw changed(path);
+    }
+    const currentContent = await readFile(path);
+    // The answer to an earlier call with the same content can get lost.
+    if (currentContent.equals(newContent)) {
+      return null;
+    }
+    if (createHash("sha256").update(currentContent).digest("base64") !== expectedSha256) {
+      throw changed(path);
+    }
+  }
+  await writeFile(path, newContent);
   return null;
+}
+
+function changed(path: string): FailedOperation {
+  return new FailedOperation("changed", `${path} is gone or has other content than expected`);
 }
 
 // Opening a FIFO blocks one of the threads that all file functions share, and the host can't exit meanwhile.

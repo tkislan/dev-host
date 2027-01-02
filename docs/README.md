@@ -46,7 +46,7 @@ which made the host.
 - [Node's WebSocket client](kb/node-websocket.md): refused handshakes, closing, binary messages, pings, large answers
   and the send queue, message sizes, and what differs between Node versions
 - [Node's file functions](kb/files.md): creating and deleting, paths with links, `..` or NUL bytes, overlapping writes,
-  `/proc`, base64, and FIFOs
+  `/proc`, how long a SHA-256 takes, base64, and FIFOs
 - [Inversify](kb/inversify.md): what the typecheck misses, and child containers
 - [TypeBox](kb/typebox.md): decoding `process.env` empties it, converting accepts too much, and what its errors hold
 - [Writing the log to stdout](kb/stdout.md): readers that go away or hang, and exiting

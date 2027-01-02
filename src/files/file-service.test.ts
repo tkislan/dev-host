@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -22,6 +23,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { FileService } from "./file-service.ts";
 
 const TIMEOUT = { timeout: 10_000 };
+const SHA256_OF_OLD = "y6BrVzb69n5UsHtWHq6UOV53TFF6fZEKVDaeEmPM+9Q=";
 
 let root: string;
 let files: FileService;
@@ -109,6 +111,11 @@ await test(
     for (const path of [pipe, "/dev/null"]) {
       await assert.rejects(files.readFile({ path }), { reason: "wrongType" }, `read ${path}`);
       await assert.rejects(write(path, "a"), { reason: "wrongType" }, `write ${path}`);
+      await assert.rejects(
+        write(path, "a", SHA256_OF_OLD),
+        { reason: "wrongType" },
+        `compare ${path}`,
+      );
     }
   },
 );
@@ -117,13 +124,40 @@ await test("writes and reads a file of 2 MiB, and none above that", TIMEOUT, asy
   const path = inRoot("file");
   await write(path, Buffer.alloc(2_097_152));
   assert.equal((await files.readFile({ path })).content.length, 2_796_204);
+  await write(path, "a", sha256(Buffer.alloc(2_097_152)));
+  assert.equal(readFileSync(path, "utf8"), "a");
 
+  truncateSync(path, 0);
   truncateSync(path, 2_097_153);
   await assert.rejects(files.readFile({ path }), { reason: "tooLarge" });
+  await assert.rejects(write(path, "a", sha256(Buffer.alloc(2_097_153))), { reason: "changed" });
+  assert.equal(statSync(path).size, 2_097_153);
+  await write(path, "a");
+  assert.equal(readFileSync(path, "utf8"), "a");
   const larger = inRoot("larger");
   await assert.rejects(write(larger, Buffer.alloc(2_097_153)), { reason: "tooLarge" });
   assert(!existsSync(larger));
 });
+
+await test(
+  "replaces a file only while it has the expected content, and accepts the same write again",
+  TIMEOUT,
+  async () => {
+    const path = inRoot("file");
+    writeFileSync(path, "old");
+
+    await Promise.all([
+      write(path, "first", SHA256_OF_OLD),
+      assert.rejects(write(path, "second", SHA256_OF_OLD), { reason: "changed" }),
+    ]);
+    assert.equal(readFileSync(path, "utf8"), "first");
+    await write(path, "first", SHA256_OF_OLD);
+
+    rmSync(path);
+    await assert.rejects(write(path, "first", SHA256_OF_OLD), { reason: "changed" });
+    assert.deepEqual(readdirSync(root), []);
+  },
+);
 
 await test("deletes a file, and a link instead of its target", TIMEOUT, async () => {
   writeFileSync(inRoot("target"), "");
@@ -244,6 +278,14 @@ function inRoot(name: string): string {
   return `${root}/${name}`;
 }
 
-function write(path: string, content: string | Buffer): Promise<null> {
-  return files.writeFile({ path, content: Buffer.from(content).toString("base64") });
+function sha256(content: Buffer): string {
+  return createHash("sha256").update(content).digest("base64");
+}
+
+function write(path: string, content: string | Buffer, expectedSha256?: string): Promise<null> {
+  return files.writeFile({
+    path,
+    content: Buffer.from(content).toString("base64"),
+    expectedSha256,
+  });
 }
