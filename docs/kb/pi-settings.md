@@ -15,6 +15,10 @@ unless a point says that it was read in `dist/`.
   and both merged. Setters write only to the user's file, except those for a folder's packages and resource paths.
 - **A setter keeps what it doesn't know.** It reads the file again and replaces only its own key, so two managers that
   wrote different keys both got their change in, and a made-up key stayed.
+- **Pi renames old settings when it reads a file**, such as `queueMode` to `steeringMode`. `getGlobalSettings()` has the
+  new name, and any setter writes it to the file. The host's changes are merged into the renamed settings, so a setting
+  has to be removed by its new name. By its old one it stays, and removing `skills.enableSkillCommands` drops the
+  `skills` list instead.
 - **Setters and files aren't validated.** `setDefaultThinkingLevel("bogus")` was stored without an error. The package
   ships `schemas/settings.schema.json`, with a schema each for `models.json` and `mcp.json`. Its `exports` don't include
   them, so read them from `getPackageDir()`. `Compile` from `typebox/schema` took all three and found wrong values. The
@@ -24,6 +28,8 @@ unless a point says that it was read in `dist/`.
 - **With a `settings.json` that can't be parsed or is locked, a session starts with Pi's defaults**, without the
   extensions that the file names. `createAgentSessionServices()` leaves that out of its `diagnostics`, so the host looks
   into `drainErrors()` itself. A setter then changes only the memory and not the file.
+- **Pi takes an empty `settings.json` for a missing one**, and `drainErrors()` stays empty. Its setters empty the file
+  before they write it, so a write that fails or is killed can leave it empty.
 - **`applyOverrides()` doesn't last.** `createAgentSessionServices()` reloads the settings, which drops what was applied
   before it. Applied between that call and `createAgentSessionFromServices()`, overrides worked until the next setter,
   including one that Pi calls itself.
@@ -33,6 +39,10 @@ unless a point says that it was read in `dist/`.
   and the new text for a write. `reload()` calls it again, so a store can also change settings during a run. Pi has no
   option for this, and closed a request for defaults below the user's settings as not planned
   ([#12650](https://github.com/earendil-works/pi/issues/12650)).
+- **An empty `defaultTools` is lost when Pi merges two layers.** Alone, it turns all built-in tools off. Over another
+  list it changes nothing, and under `["+grep"]` it counts as not set, so the result is the four default tools and
+  `grep`. Pi does this with a user's and a folder's settings, and closed a request to change it as not planned
+  ([#10478](https://github.com/earendil-works/pi/issues/10478)). `["read", "-read"]` also leaves no tool, and lasts.
 
 ## What reaches a session
 

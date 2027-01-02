@@ -21,13 +21,15 @@ Pi reads the user's settings from `settings.json` in its agent directory. It has
 - **Pi merges the profile into the user's settings as it merges a folder's.** Objects are merged, and a list takes the
   place of the machine's. A profile with `extensions` therefore drops the extensions that the machine's file names, one
   that blocks dangerous commands included. Only `defaultTools` with nothing but `+name` and `-name` changes the
-  machine's list.
+  machine's list. [An empty one](../kb/pi-settings.md) leaves that list as it is, and turns all built-in tools off on a
+  machine without one.
 - **The settings of a trusted folder win over the profile**, as they win over the user's own settings in Pi.
 - **A change to the machine's own settings is merged into `settings.json`**, and `null` removes a setting.
 - **The profile and changes are checked against the schema that Pi's package ships**, so each Pi version brings its own
   rules. The schema allows settings that it doesn't know.
-- **No session starts when Pi can't read a settings file.** Pi itself goes on with its defaults, without the extensions
-  that the file names, and one of them can be there to block dangerous commands.
+- **No session starts when Pi can't read a settings file, or when the file is empty**, as a failed write can leave it.
+  Pi itself goes on with its defaults, without the extensions that the file names or named, and one of them can be there
+  to block dangerous commands.
 
 The profile and changes count from a session's next run on, because the host opens a session again for each run
 ([0018](0018-queue-prompts-in-pi.md)).

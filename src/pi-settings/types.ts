@@ -18,6 +18,7 @@ export interface IPiSettings {
   /**
    * Replaces the whole profile. Throws, and keeps the previous one, when a value is invalid. A list in it, such as
    * `extensions`, takes the place of the machine's list, except `+name` and `-name` in `defaultTools`, which change it.
+   * An empty `defaultTools` doesn't empty the machine's list: `["read", "-read"]` does.
    */
   setProfile(profile: SettingsValues): void;
   /**

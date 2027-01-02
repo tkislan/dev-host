@@ -1,5 +1,5 @@
-import { getPackageDir, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { CONFIG_DIR_NAME, getPackageDir, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Compile } from "typebox/schema";
 import type { IPiSettings, SettingsValues } from "./types.ts";
@@ -41,7 +41,18 @@ export class PiSettings implements IPiSettings {
     const files = SettingsManager.create(directory, this.agentDirectory, { projectTrusted });
     const [failed] = files.drainErrors();
     if (failed !== undefined) {
-      throw new Error(`Pi can't read ${failed.path}: ${failed.error.message}`);
+      // An error without a code is from parsing, and its message can quote a password from the file.
+      const reason = "code" in failed.error ? failed.error.message : "it isn't a JSON object";
+      throw new Error(`Pi can't read ${failed.path}: ${reason}`);
+    }
+    const paths = [join(this.agentDirectory, "settings.json")];
+    if (projectTrusted) {
+      paths.push(join(directory, CONFIG_DIR_NAME, "settings.json"));
+    }
+    // Pi treats an empty file as missing, but a failed write can leave one.
+    const empty = paths.find((path) => statSync(path, { throwIfNoEntry: false })?.size === 0);
+    if (empty !== undefined) {
+      throw new Error(`Pi can't read ${empty}: it is empty`);
     }
     return files;
   }
