@@ -36,6 +36,9 @@ Tried on 2026-12-25 on Linux x64 with Node 22.19.0 and 26.15.0, in small program
   first bytes, or all of it. With 200 bytes, it got nothing or all of it.
 - **A file in `/proc` can be a regular file of size 0 and still have content.** `stat` gave 0 for `/proc/cpuinfo`, and
   `readFile` got 27,699 bytes, so a size check before reading doesn't limit how much such a file returns.
+- **The SHA-256 of 2 MiB takes the main thread about 1.4 ms**, so the host computes it there when a write names the
+  content that it replaces. With the processor's SHA instructions turned off through `OPENSSL_ia32cap`, it usually took
+  5 to 7 ms. Measured on 2027-01-02 with `createHash` on Node 22.19.0 and 26.15.1, on an Intel i5-1240P.
 
 ## Contents in base64
 

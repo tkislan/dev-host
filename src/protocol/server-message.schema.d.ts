@@ -208,6 +208,13 @@ export interface WriteFileParams {
    * The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.
    */
   content: string;
+  /**
+   * The SHA-256 of the content that this one replaces, in the same base64.
+   *
+   * The call fails with `changed`, and writes nothing, when the file is gone or has neither that content nor the
+   * new one. Without it, the host doesn't compare.
+   */
+  expectedSha256?: string;
   path: string;
 }
 /**

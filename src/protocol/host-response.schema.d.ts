@@ -43,6 +43,7 @@ export type FailureReason =
   | "wrongType"
   | "permissionDenied"
   | "tooLarge"
+  | "changed"
   | "hostStopping"
   | "timedOut"
   | "other";

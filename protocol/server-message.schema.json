@@ -1092,6 +1092,10 @@
           "description": "The file's whole content in base64: the standard alphabet of RFC 4648 section 4, padded.",
           "type": "string"
         },
+        "expectedSha256": {
+          "description": "The SHA-256 of the content that this one replaces, in the same base64.\n\nThe call fails with `changed`, and writes nothing, when the file is gone or has neither that content nor the\nnew one. Without it, the host doesn't compare.",
+          "type": "string"
+        },
         "path": {
           "type": "string"
         }
