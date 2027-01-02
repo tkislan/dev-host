@@ -28,7 +28,7 @@ export class PiSettings implements IPiSettings {
 
   setProfile(profile: SettingsValues): void {
     assertValid(profile);
-    this.profile = profile;
+    this.profile = structuredClone(profile);
   }
 
   createManager(directory: string, projectTrusted: boolean): SettingsManager {

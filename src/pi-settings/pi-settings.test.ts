@@ -158,6 +158,16 @@ await test("refuses a profile with an invalid value, and keeps the previous one"
   assert.equal(settings.createManager(folder, false).getFollowUpMode(), "all");
 });
 
+await test("doesn't follow a change to the object that the profile was set from", () => {
+  const compaction = { reserveTokens: 5_000 };
+  settings.setProfile({ compaction });
+
+  compaction.reserveTokens = -1;
+
+  const used = settings.createManager(folder, false).getSettings();
+  assert.deepEqual(used, { compaction: { reserveTokens: 5_000 } });
+});
+
 await test("doesn't replace a file that it can't read, or quote it in the error", () => {
   const broken = '{ "httpProxy": user:password@proxy }';
   mkdirSync(agentDirectory);
