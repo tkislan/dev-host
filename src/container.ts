@@ -7,6 +7,7 @@ import { filesModule } from "./files/service-registry.ts";
 import { gitModule } from "./git/service-registry.ts";
 import { IGitStatusOptions } from "./git/types.ts";
 import { githubModule } from "./github/service-registry.ts";
+import { piSettingsModule } from "./pi-settings/service-registry.ts";
 import { createSessionModule } from "./session/service-registry.ts";
 import { terminalModule } from "./terminal/service-registry.ts";
 
@@ -29,6 +30,7 @@ export function createContainer({ config, logger, gitStatus, connection }: HostO
     githubModule,
     filesModule,
     connectionModule,
+    piSettingsModule,
     createSessionModule(container),
     terminalModule,
   );

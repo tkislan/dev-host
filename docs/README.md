@@ -30,11 +30,14 @@ which made the host.
 - [0019: Read GitHub through the user's `gh`](adr/0019-read-github-through-gh.md), extended by
   [pi-mission-control's 0057](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0057-read-a-branchs-pull-request.md)
 - [0020: Run terminals with node-pty and a screen on the host](adr/0020-run-terminals-with-node-pty.md)
+- [0021: Lay the app's profile over Pi's settings, without changing the machine's file](adr/0021-lay-the-apps-profile-over-pis-settings.md)
 
 ## Knowledge
 
 - [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, queued
   prompts, project trust, provider sign-in, worker threads
+- [Pi's settings and its other configuration files](kb/pi-settings.md): what Pi offers to read and change them, which
+  settings have an effect in the host, and which reach a running session
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
 - [Running terminals in the host](kb/terminals.md): how a shell ends, output that gets lost, what a saved screen leaves
   out, and what blocks or ends the host
@@ -66,5 +69,7 @@ which made the host.
   up to 30 minutes after each run, or warm only during runs (`streaming`)? For now, the host ends a session with its
   run, and the warming with it.
 - How does the host sign in to model providers when the web UI asks ([what Pi offers](kb/pi-sdk.md))?
+- Which calls carry the app's profile of Pi's settings, and the changes to one machine's settings, to the host
+  ([0021](adr/0021-lay-the-apps-profile-over-pis-settings.md))? The host's part exists, and nothing calls it yet.
 - Should the host add a question tool of its own, so that the web UI can show several questions, descriptions, and
   multi-select as one form? [Pi's dialogs can't](kb/pi-questions.md).

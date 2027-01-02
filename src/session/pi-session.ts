@@ -5,7 +5,6 @@ import {
   getAgentDir,
   ProjectTrustStore,
   SessionManager,
-  SettingsManager,
   type AgentSession,
   type AgentSessionRuntime,
   type CreateAgentSessionRuntimeFactory,
@@ -14,6 +13,7 @@ import {
 import { once } from "node:events";
 import { access, constants } from "node:fs/promises";
 import type { IConfig } from "../config/config.ts";
+import type { IPiSettings } from "../pi-settings/types.ts";
 import type { ISession, ISessionOptions, SessionState } from "./types.ts";
 
 export class PiSession implements ISession {
@@ -24,6 +24,7 @@ export class PiSession implements ISession {
   private readonly directory: string;
   private readonly storedPath: string | undefined;
   private readonly onEnded: (session: ISession) => void;
+  private readonly settings: IPiSettings;
   private readonly manager: SessionManager;
   private readonly accepted = Promise.withResolvers<void>();
   private readonly stopRequested = Promise.withResolvers<void>();
@@ -31,11 +32,16 @@ export class PiSession implements ISession {
   private agentSession: AgentSession | undefined;
   private ended: Promise<void> | undefined;
 
-  constructor({ directory, prompt, storedPath, onEnded }: ISessionOptions, config: IConfig) {
+  constructor(
+    { directory, prompt, storedPath, onEnded }: ISessionOptions,
+    config: IConfig,
+    settings: IPiSettings,
+  ) {
     this.directory = directory;
     this.prompt = prompt;
     this.storedPath = storedPath;
     this.onEnded = onEnded;
+    this.settings = settings;
     this.manager =
       storedPath === undefined
         ? SessionManager.create(directory, config.pi.sessionDirectory)
@@ -82,7 +88,7 @@ export class PiSession implements ISession {
         // Pi writes to it only after it has accepted the prompt, when a failure ends the host.
         await access(this.storedPath, constants.W_OK);
       }
-      runtime = await createRuntime(this.directory, this.manager);
+      runtime = await createRuntime(this.directory, this.manager, this.settings);
       await runtime.session.bindExtensions({});
       ({ run } = await sendToPi(runtime.session, this.prompt));
     } catch (error) {
@@ -127,18 +133,24 @@ async function sendToPi(session: AgentSession, prompt: string): Promise<{ run: P
   return { run };
 }
 
-function createRuntime(cwd: string, sessionManager: SessionManager): Promise<AgentSessionRuntime> {
-  return createAgentSessionRuntime(createSession, { cwd, agentDir: getAgentDir(), sessionManager });
+function createRuntime(
+  cwd: string,
+  sessionManager: SessionManager,
+  settings: IPiSettings,
+): Promise<AgentSessionRuntime> {
+  return createAgentSessionRuntime((options) => createSession(options, settings), {
+    cwd,
+    agentDir: getAgentDir(),
+    sessionManager,
+  });
 }
 
-const createSession: CreateAgentSessionRuntimeFactory = async ({
-  cwd,
-  agentDir,
-  sessionManager,
-}) => {
+async function createSession(
+  { cwd, agentDir, sessionManager }: Parameters<CreateAgentSessionRuntimeFactory>[0],
+  settings: IPiSettings,
+): ReturnType<CreateAgentSessionRuntimeFactory> {
   const projectTrusted = new ProjectTrustStore(agentDir).get(cwd) ?? false;
-  // Without `projectTrusted`, Pi's SDK trusts every folder and runs the extensions in it.
-  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+  const settingsManager = settings.createManager(cwd, projectTrusted);
   const services = await createAgentSessionServices({ cwd, agentDir, settingsManager });
   const [failed] = services.resourceLoader.getExtensions().errors;
   if (failed !== undefined) {
@@ -151,4 +163,4 @@ const createSession: CreateAgentSessionRuntimeFactory = async ({
   }
   const created = await createAgentSessionFromServices({ services, sessionManager });
   return { ...created, services, diagnostics: services.diagnostics };
-};
+}
