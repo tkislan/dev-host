@@ -88,16 +88,7 @@ export class AppConnection implements IAppConnection, IHostService {
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
-          socket.addEventListener("message", ({ data }) => {
-            const message = parseMessage(data);
-            if (message?.type === "call") {
-              this.track(
-                answerCall(socket, this.files, this.sessions, this.git, this.github, message),
-              );
-            } else if (message !== undefined) {
-              this.events.emit("notification", message);
-            }
-          });
+          socket.addEventListener("message", ({ data }) => this.receive(socket, data));
           this.events.emit("registered");
         },
       });
@@ -112,6 +103,23 @@ export class AppConnection implements IAppConnection, IHostService {
           }
         });
       }
+    }
+  }
+
+  private receive(socket: WebSocket, data: unknown): void {
+    const message = parseMessage(data);
+    if (message === undefined) {
+      return;
+    }
+    switch (message.type) {
+      case "call":
+        this.track(answerCall(socket, this.files, this.sessions, this.git, this.github, message));
+        break;
+      case "notification":
+        this.events.emit("notification", message);
+        break;
+      default:
+        message satisfies never;
     }
   }
 
@@ -155,11 +163,23 @@ async function registerAndWaitForEnd(
 
   function receive({ data }: MessageEvent): void {
     const message = parseMessage(data);
-    if (message?.type === "notification" && message.method === "registered") {
-      socket.removeEventListener("message", receive);
-      clearTimeout(registrationTimeout);
-      logger.info(`Connected as ${registration.name}`);
-      onRegistered();
+    if (message === undefined) {
+      return;
+    }
+    switch (message.type) {
+      case "call":
+        // The server makes no calls before it has confirmed the registration.
+        break;
+      case "notification":
+        if (message.method === "registered") {
+          socket.removeEventListener("message", receive);
+          clearTimeout(registrationTimeout);
+          logger.info(`Connected as ${registration.name}`);
+          onRegistered();
+        }
+        break;
+      default:
+        message satisfies never;
     }
   }
 
