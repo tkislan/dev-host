@@ -6,7 +6,9 @@ commit of the git checkout it was started in, and the app lists the machine as o
 that folder with a prompt, send further prompts to any of the folder's sessions, list them, and read what was said and
 done in each. A prompt for a working agent waits until the agent has finished. The app can also list, read, write and
 delete files and directories on the machine, and change its git checkouts: stage, reject and commit files, pull, push,
-switch branches, and use git's stash. For a checkout's current branch, it can read the pull request on GitHub.
+switch branches, and use git's stash. For a checkout's current branch, it can read the pull request on GitHub. It can open
+terminals too: login shells in the folder that the host was started in. A terminal stays open while nobody looks at it,
+until its shell exits or the host stops.
 
 ## Start it
 
@@ -57,8 +59,9 @@ checkout: start Pi in it and enter `/trust`.
 | `DEV_HOST_NAME` | Optional. The name the app lists this machine under, made only of `a`-`z`, `0`-`9`, `-` and `_`. The machine's hostname when it isn't set, so set it when the hostname has other characters, such as a dot or an uppercase letter. Two hosts on one machine each need their own |
 
 When the connection fails, or the app doesn't confirm the registration within 10 seconds, it tries again 5 seconds
-later. Ctrl-C or SIGTERM stops it. That ends the running sessions, drops the prompts that still wait in them, and
-interrupts running git actions, as Ctrl-C does in a terminal. It also stops a `gh` that is still reading a pull request.
+later. Ctrl-C or SIGTERM stops it. That ends the running sessions and the open terminals, drops the prompts that
+still wait in the sessions, and interrupts running git actions, as Ctrl-C does in a terminal. It also stops a `gh` that
+is still reading a pull request.
 
 The host logs to stdout, errors included, one JSON object per line with `time`, `level` and `message`. It keeps running
 when the program that reads the log ends. Closing the terminal it runs in stops it.

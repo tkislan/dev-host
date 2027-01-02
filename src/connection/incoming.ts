@@ -1,31 +1,28 @@
 import { Compile } from "typebox/compile";
-import notificationSchema from "../../protocol/server-notification.schema.json" with { type: "json" };
-import requestSchema from "../../protocol/server-request.schema.json" with { type: "json" };
-import type { ServerNotification } from "../protocol/server-notification.schema.d.ts";
-import type { ServerRequest } from "../protocol/server-request.schema.d.ts";
+import messageSchema from "../../protocol/server-message.schema.json" with { type: "json" };
+import type {
+  ServerMessage,
+  ServerNotification,
+  ServerRequest,
+} from "../protocol/server-message.schema.d.ts";
 
-const notificationValidator = Compile(notificationSchema);
-const requestValidator = Compile(requestSchema);
+const messageValidator = Compile(messageSchema);
 
 export interface IncomingCall {
+  type: "call";
   id: number;
   /** `undefined` when the method is unknown, or the call doesn't match the schema. */
   request: ServerRequest | undefined;
 }
 
-/** Returns `undefined`, and never throws, for text that isn't valid JSON or doesn't match the schema. */
-export function parseServerNotification(text: string): ServerNotification | undefined {
-  const message = parseJson(text);
-  return isServerNotification(message) ? message : undefined;
-}
-
-/** Returns `undefined`, and never throws, for text without an `id` that an answer can carry. */
-export function parseCall(text: string): IncomingCall | undefined {
-  const message = parseJson(text);
-  if (!hasCallId(message)) {
-    return undefined;
+/** Returns `undefined`, and never throws, for what is neither a notification nor a call that can be answered. */
+export function parseMessage(data: unknown): IncomingCall | ServerNotification | undefined {
+  const message = typeof data === "string" ? parseJson(data) : undefined;
+  if (isCall(message)) {
+    const request = isServerMessage(message) ? message : undefined;
+    return { type: "call", id: message.id, request };
   }
-  return { id: message.id, request: isServerRequest(message) ? message : undefined };
+  return isServerMessage(message) && message.type === "notification" ? message : undefined;
 }
 
 function parseJson(text: string): unknown {
@@ -36,19 +33,17 @@ function parseJson(text: string): unknown {
   }
 }
 
-function isServerNotification(message: unknown): message is ServerNotification {
-  return notificationValidator.Check(message);
-}
-
-function isServerRequest(message: unknown): message is ServerRequest {
-  return requestValidator.Check(message);
+function isServerMessage(message: unknown): message is ServerMessage {
+  return messageValidator.Check(message);
 }
 
 // typebox doesn't check the `uint32` format, which an answer's `id` has to have.
-function hasCallId(message: unknown): message is { id: number } {
+function isCall(message: unknown): message is { type: "call"; id: number } {
   return (
     typeof message === "object" &&
     message !== null &&
+    "type" in message &&
+    message.type === "call" &&
     "id" in message &&
     typeof message.id === "number" &&
     Number.isInteger(message.id) &&

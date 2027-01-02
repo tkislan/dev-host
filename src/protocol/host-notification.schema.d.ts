@@ -18,6 +18,21 @@ export type HostNotification =
       jsonrpc: "2.0";
       method: "gitStatus";
       params: GitStatusReport;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "terminals";
+      params: TerminalList;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "terminalOutput";
+      params: TerminalText;
+    }
+  | {
+      jsonrpc: "2.0";
+      method: "terminalEnded";
+      params: TerminalId;
     };
 /**
  * What `HEAD` points to in a git checkout.
@@ -48,4 +63,14 @@ export interface GitStatusReport {
    * Null when the host's folder isn't in a git repository.
    */
   status: GitStatus | null;
+}
+export interface TerminalList {
+  ids: string[];
+}
+export interface TerminalText {
+  data: string;
+  id: string;
+}
+export interface TerminalId {
+  id: string;
 }

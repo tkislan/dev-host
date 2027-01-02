@@ -29,13 +29,15 @@ which made the host.
 - [0018: Queue further prompts in Pi, and open a session again for each run](adr/0018-queue-prompts-in-pi.md)
 - [0019: Read GitHub through the user's `gh`](adr/0019-read-github-through-gh.md), extended by
   [pi-mission-control's 0057](https://github.com/tkislan/pi-mission-control/blob/main/docs/adr/0057-read-a-branchs-pull-request.md)
+- [0020: Run terminals with node-pty and a screen on the host](adr/0020-run-terminals-with-node-pty.md)
 
 ## Knowledge
 
 - [Running Pi from a host](kb/pi-sdk.md): the SDK and RPC mode, starting, ending and storing a session, queued
   prompts, project trust, provider sign-in, worker threads
 - [How Pi's extensions ask questions](kb/pi-questions.md): which ones a host can answer
-- [Running terminals in the host](kb/terminals.md)
+- [Running terminals in the host](kb/terminals.md): how a shell ends, output that gets lost, what a saved screen leaves
+  out, and what blocks or ends the host
 - [Reading and watching a git checkout](kb/git-status.md): git's files, and the library's calls
 - [Changing a checkout with the `git` command](kb/git-command.md): reading its status, what a stash, switch or pull does
   without an error, and stopping git and its hooks

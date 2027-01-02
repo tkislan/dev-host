@@ -11,7 +11,11 @@ export const CLOSE = 0x8;
 const PING = 0x9;
 const PONG = 0xa;
 
-export const REGISTERED = JSON.stringify({ jsonrpc: "2.0", method: "registered" });
+export const REGISTERED = JSON.stringify({
+  type: "notification",
+  jsonrpc: "2.0",
+  method: "registered",
+});
 
 export type FakeApp = Awaited<ReturnType<typeof startFakeApp>>;
 
@@ -85,7 +89,11 @@ function frameHeader(opcode: number, length: number): Buffer {
 }
 
 export function sendCall(socket: Duplex, id: number, method: string, params?: object): void {
-  sendFrame(socket, TEXT, JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+  sendFrame(socket, TEXT, JSON.stringify({ type: "call", jsonrpc: "2.0", id, method, params }));
+}
+
+export function sendNotification(socket: Duplex, method: string, params: object): void {
+  sendFrame(socket, TEXT, JSON.stringify({ type: "notification", jsonrpc: "2.0", method, params }));
 }
 
 /** Node's client sends each message as one frame. */

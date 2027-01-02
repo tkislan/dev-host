@@ -4,7 +4,7 @@ import type { IHostService, ILogger } from "../common/types.ts";
 import type { IConfig } from "../config/config.ts";
 import type { HostNotification, Registration } from "../protocol/host-notification.schema.d.ts";
 import { answerCall } from "./calls.ts";
-import { parseServerNotification } from "./incoming.ts";
+import { parseMessage } from "./incoming.ts";
 import type {
   IAppConnection,
   IConnectionOptions,
@@ -21,7 +21,7 @@ const CLOSE_TIMEOUT_MS = 2_000;
  * never answers the close.
  */
 export class AppConnection implements IAppConnection, IHostService {
-  readonly events = new EventEmitter<{ registered: [] }>();
+  readonly events: IAppConnection["events"] = new EventEmitter();
   private readonly config: IConfig;
   private readonly options: IConnectionOptions;
   private readonly logger: ILogger;
@@ -62,6 +62,10 @@ export class AppConnection implements IAppConnection, IHostService {
     await Promise.all(this.answering);
   }
 
+  get unsentBytes(): number {
+    return this.registeredSocket?.bufferedAmount ?? 0;
+  }
+
   send(message: HostNotification): void {
     if (this.registeredSocket !== undefined) {
       send(this.registeredSocket, message);
@@ -84,9 +88,7 @@ export class AppConnection implements IAppConnection, IHostService {
         signal,
         onRegistered: () => {
           this.registeredSocket = socket;
-          socket.addEventListener("message", ({ data }) =>
-            this.track(answerCall(socket, this.files, this.sessions, this.git, this.github, data)),
-          );
+          socket.addEventListener("message", ({ data }) => this.receive(socket, data));
           this.events.emit("registered");
         },
       });
@@ -101,6 +103,23 @@ export class AppConnection implements IAppConnection, IHostService {
           }
         });
       }
+    }
+  }
+
+  private receive(socket: WebSocket, data: unknown): void {
+    const message = parseMessage(data);
+    if (message === undefined) {
+      return;
+    }
+    switch (message.type) {
+      case "call":
+        this.track(answerCall(socket, this.files, this.sessions, this.git, this.github, message));
+        break;
+      case "notification":
+        this.events.emit("notification", message);
+        break;
+      default:
+        message satisfies never;
     }
   }
 
@@ -143,11 +162,24 @@ async function registerAndWaitForEnd(
   }, registrationTimeoutMs);
 
   function receive({ data }: MessageEvent): void {
-    if (typeof data === "string" && parseServerNotification(data)?.method === "registered") {
-      socket.removeEventListener("message", receive);
-      clearTimeout(registrationTimeout);
-      logger.info(`Connected as ${registration.name}`);
-      onRegistered();
+    const message = parseMessage(data);
+    if (message === undefined) {
+      return;
+    }
+    switch (message.type) {
+      case "call":
+        // The server makes no calls before it has confirmed the registration.
+        break;
+      case "notification":
+        if (message.method === "registered") {
+          socket.removeEventListener("message", receive);
+          clearTimeout(registrationTimeout);
+          logger.info(`Connected as ${registration.name}`);
+          onRegistered();
+        }
+        break;
+      default:
+        message satisfies never;
     }
   }
 

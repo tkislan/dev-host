@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { GitFileChange } from "../protocol/host-response.schema.d.ts";
-import type { GitPathsParams } from "../protocol/server-request.schema.d.ts";
+import type { GitPathsParams } from "../protocol/server-message.schema.d.ts";
 import { GitService } from "./git-service.ts";
 import { commit, git, GIT_ENVIRONMENT, write } from "./run-git.ts";
 

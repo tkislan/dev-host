@@ -19,7 +19,7 @@ import type {
   GitDirectoryParams,
   GitPathsParams,
   GitStashParams,
-} from "../protocol/server-request.schema.d.ts";
+} from "../protocol/server-message.schema.d.ts";
 import {
   BRANCH_LIST,
   parseBranches,

@@ -22,10 +22,11 @@ import type {
   PathParams,
   RecursiveParams,
   SendPromptParams,
+  ServerNotification,
   SessionParams,
   StartSessionParams,
   WriteFileParams,
-} from "../protocol/server-request.schema.d.ts";
+} from "../protocol/server-message.schema.d.ts";
 
 export interface IConnectionOptions {
   hostname: string;
@@ -93,8 +94,13 @@ export interface IGitHubHandler {
 export const IGitHubHandler = Symbol("IGitHubHandler");
 
 export interface IAppConnection {
-  /** Emits `registered` each time the app confirms a registration, so also after every reconnect. */
-  readonly events: EventEmitter<{ registered: [] }>;
+  /**
+   * Emits `registered` each time the app confirms a registration, so also after every reconnect, and `notification`
+   * for each message that asks for no answer.
+   */
+  readonly events: EventEmitter<{ registered: []; notification: [ServerNotification] }>;
+  /** What `send` has taken and the system hasn't yet. 0 while the host isn't registered. */
+  readonly unsentBytes: number;
   /** Drops the message unless the host is registered. */
   send(message: HostNotification): void;
 }
