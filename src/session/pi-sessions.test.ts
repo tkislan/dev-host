@@ -19,6 +19,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fakeConfig, type ConfigOverrides } from "../config/fake-config.ts";
 import { IConfig } from "../config/config.ts";
+import { PiSettings } from "../pi-settings/pi-settings.ts";
+import { IPiSettings } from "../pi-settings/types.ts";
 import { createPiEnvironment } from "./pi-agent-directory.ts";
 import { PiSessions } from "./pi-sessions.ts";
 import { sessionModules } from "./service-registry.ts";
@@ -296,6 +298,36 @@ await test(
   },
 );
 
+await test(
+  "runs each prompt with the profile that is set by then, also in a session that it continues",
+  TIMEOUT,
+  async () => {
+    const settings = new PiSettings(agentDirectory);
+    sessions = createSessions({}, settings);
+    settings.setProfile({ shellCommandPrefix: "echo first;" });
+    const { id } = await sessions.startSession({ prompt: "run echo command" });
+    await readFinished(id);
+
+    settings.setProfile({ shellCommandPrefix: "echo second;" });
+    await sessions.sendPrompt({ id, prompt: "run echo command" });
+
+    const results = (await readFinished(id)).filter((entry) => entry.type === "toolResult");
+    assert.deepEqual(
+      results.map(({ text }) => text),
+      ["first\ncommand\n", "second\ncommand\n"],
+    );
+  },
+);
+
+await test("starts no session when Pi can't read its settings", TIMEOUT, async () => {
+  writeFileSync(join(agentDirectory, "settings.json"), "{");
+
+  await assert.rejects(sessions.startSession({ prompt: "hi" }), {
+    reason: "other",
+    message: /settings\.json/,
+  });
+});
+
 await test("starts no session when an extension can't be loaded", TIMEOUT, async () => {
   mkdirSync(join(agentDirectory, "extensions"));
   writeFileSync(
@@ -491,10 +523,14 @@ await test("runs an extension of the folder only when the folder is trusted", TI
   assert(existsSync(marker));
 });
 
-function createSessions(overrides?: ConfigOverrides): PiSessions {
+function createSessions(
+  overrides?: ConfigOverrides,
+  settings = new PiSettings(agentDirectory),
+): PiSessions {
   const config = fakeConfig(overrides);
   const host = new Container({ defaultScope: "Singleton" });
   host.bind<IConfig>(IConfig).toConstantValue(config);
+  host.bind<IPiSettings>(IPiSettings).toConstantValue(settings);
   return new PiSessions(folder, new SessionFactory(host, sessionModules), config);
 }
 
